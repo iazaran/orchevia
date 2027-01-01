@@ -1856,7 +1856,7 @@ function variableRefProblem(
   name: string,
   nodeIds: ReadonlySet<string>,
 ): string | null {
-  if (name === 'run.id' || name === 'run.date') return null;
+  if (['run.id', 'run.date', 'run.time', 'run.weekday'].includes(name)) return null;
   const [head = '', second, third] = name.split('.');
   switch (head) {
     case 'workflow':

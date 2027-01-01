@@ -814,10 +814,16 @@
         "writing": 1
       },
       "profileRoles": ["planning", "writer", "deepReview"],
-      "templates": ["customer-replies", "meeting-actions", "translate-document"],
+      "templates": [
+        "answer-messages",
+        "customer-replies",
+        "meeting-actions",
+        "translate-document"
+      ],
       "ideas": [
         "Group this week's customer messages by problem and draft an FAQ answer for each group",
-        "Draft polite replies to the reviews I paste, thanking good ones and fixing bad ones"
+        "Draft polite replies to the reviews I paste, thanking good ones and fixing bad ones",
+        "When somebody writes on Slack or Telegram, answer from our help pages and hand complaints over to me"
       ]
     },
     {
@@ -874,6 +880,7 @@
       },
       "profileRoles": ["planning", "writer", "designer", "deepReview"],
       "templates": [
+        "answer-messages",
         "content-calendar",
         "customer-replies",
         "image-set",
@@ -881,7 +888,8 @@
       ],
       "ideas": [
         "Every Monday, plan this week's posts around my offers and write the captions",
-        "Draft replies to new Google reviews and messages in a warm, short tone"
+        "Draft replies to new Google reviews and messages in a warm, short tone",
+        "When a customer writes on WhatsApp or Telegram, answer from my opening hours and prices, and ask me first"
       ]
     },
     {

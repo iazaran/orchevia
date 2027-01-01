@@ -102,7 +102,7 @@ import { Icon } from './Icon';
 import { MenuButton } from './Menu';
 import { Notice, useNoticeMessage } from './Notice';
 import { RunMemoryChip } from './RememberRun';
-import { RunAgain, RunMore } from './RunActions';
+import { RunAgain, RunConversation, RunMore } from './RunActions';
 import { ShareReportDialog } from './SharedReports';
 import { SentToAi } from './AiTexts';
 import { PermissionDenials } from './PermissionDenials';
@@ -2035,6 +2035,7 @@ export function RunsView(): React.JSX.Element {
                       </button>
                     )}
                     <RunAgain key={`again-${activeRun.id}`} run={activeRun} />
+                    <RunConversation run={activeRun} />
                     {!isOnce(activeRun) && (
                       <button
                         className="btn btn-ghost"

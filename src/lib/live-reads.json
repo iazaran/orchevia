@@ -41,5 +41,8 @@
   "standing_approvals",
   "list_lookouts",
   "start_warnings",
-  "list_pilots"
+  "list_pilots",
+  "list_chats",
+  "open_chat",
+  "chat_lines"
 ]

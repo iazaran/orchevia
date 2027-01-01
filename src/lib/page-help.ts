@@ -208,6 +208,10 @@ export const PAGE_HELP: Record<View, PageHelp> = {
         point: 'inbox-records',
       },
       {
+        want: 'Talk with a customer yourself',
+        how: 'Conversations has everybody who wrote to you on a connected service. When you answer, workflows stay quiet there until you give the conversation back.',
+      },
+      {
         want: 'See what was really sent',
         how: 'Sent and changed lists every message and change, with its answer from the other side.',
         point: 'inbox-sent',
@@ -253,12 +257,12 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       {
         want: 'Start at a time',
         how: 'Make a schedule, such as every working day at eight.',
-        point: 'automation-schedule',
+        point: 'automation-new',
       },
       {
         want: 'Start when something new comes',
-        how: 'Make a watcher for a folder, a mailbox, a website or a feed. It starts your workflow for each new thing.',
-        point: 'automation-watcher',
+        how: 'Make a watcher for a mailbox, messages, a folder, a website or a feed. It starts your workflow for each new thing.',
+        point: 'automation-new',
       },
       {
         want: 'Look at a folder without a workflow',
@@ -316,6 +320,10 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       {
         want: 'Connect an app',
         how: 'Choose it, sign in or paste its key, and check the connection. The key stays on this computer.',
+      },
+      {
+        want: 'Answer customers who write to you',
+        how: 'Connect Telegram, Slack, Discord, WhatsApp or Teams under Messages. A message starts a workflow, and the answer goes back into the same conversation.',
       },
       {
         want: 'Read mails',

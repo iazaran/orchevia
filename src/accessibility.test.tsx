@@ -679,7 +679,8 @@ describe('Automations view', () => {
       const user = await renderView(<AutomationsView />);
       expect(await screen.findByText('Nightly check')).toBeInTheDocument();
       await expectNoAxeViolations();
-      await user.click(screen.getByRole('button', { name: '+ New schedule' }));
+      await user.click(screen.getByRole('button', { name: '+ New automation' }));
+      await user.click(screen.getByRole('button', { name: /^At a time/ }));
       const editor = screen.getByRole('dialog', { name: 'Schedule editor' });
       for (const cadence of [
         'Once',
@@ -698,12 +699,7 @@ describe('Automations view', () => {
       await user.click(screen.getByRole('button', { name: 'Leave' }));
       await checkDialog(
         user,
-        screen.getByRole('button', { name: '+ New schedule' }),
-        'Schedule editor',
-      );
-      await checkDialog(
-        user,
-        screen.getByRole('button', { name: '+ New watcher' }),
+        screen.getByRole('button', { name: '+ New automation' }),
         'Watcher editor',
       );
     },

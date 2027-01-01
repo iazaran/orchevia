@@ -113,8 +113,8 @@ export function StepPicker({
   const appChoices =
     typed === '' ? [] : inApps.choices.filter(({ weak }) => isNamed || weak !== true);
   const isReady = inApps.known && appChoices.length > 0;
-  // An app that is named, or a question that only an app answers.
-  const appsFirst = isNamed || (isReady && !usualSteps.known);
+  // An app that is named, a whole title, or a question that only an app answers.
+  const appsFirst = isNamed || inApps.exact || (isReady && !usualSteps.known);
   // Another product: the service with this name comes before anything else.
   const [other] = isNamed ? [] : inApps.others;
   const shownApps =

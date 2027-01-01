@@ -24,11 +24,12 @@ it('lets a browser that may only view change nothing but its own alerts', () => 
     'save_browser_alerts',
     'test_browser_alerts',
   ]);
-  // What can change what runs on the computer needs full control.
+  // What can change what runs on the computer needs full control. Who answers a
+  // conversation is a decision like an approval.
   for (const command of Object.keys(kinds))
     if (/^(save|delete|set|import|generate|reset)_/.test(command))
       expect(levelAllows('operate', command), command).toBe(
-        command === 'save_browser_alerts',
+        ['save_browser_alerts', 'set_chat_state'].includes(command),
       );
   expect(levelAllows('operate', 'approve_run')).toBe(true);
   expect(levelAllows('view', 'approve_run')).toBe(false);

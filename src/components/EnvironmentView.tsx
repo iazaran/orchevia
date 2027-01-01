@@ -8,6 +8,7 @@ import { appCategories } from '../lib/app-words';
 import { getBackend, pairedBrowser } from '../lib/backend';
 import {
   availableApps,
+  isOwnApp,
   offersMessages,
   type AppConnection,
   type BusinessApp,
@@ -1083,6 +1084,7 @@ function McpPresetPicker({
   const isNameOf = (app: BusinessApp): boolean =>
     words.every((word) => app.name.toLowerCase().includes(word));
   const allApps = availableApps().filter((app) => {
+    if (isOwnApp(app)) return false;
     const preset = presetOf(app);
     return (
       query === '' ||

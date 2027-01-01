@@ -377,7 +377,7 @@ it('keeps every action for a browser with full control', async () => {
   act(() => {
     useAppStore.getState().setView('automations');
   });
-  expect(await screen.findByRole('button', { name: '+ New schedule' })).toBeEnabled();
+  expect(await screen.findByRole('button', { name: '+ New automation' })).toBeEnabled();
   expect(screen.queryByText(/Give it more access on the computer/)).toBeNull();
 });
 

@@ -32,10 +32,11 @@ pub struct Theirs {
     ticket: bool,
 }
 
-/// What a new mail puts into a run, and a question that is just called "mail".
-/// Mirrored by `isMailInput`.
+/// What a new mail or a message in a chat puts into a run, and a question that
+/// is just called "mail". Mirrored by `isMailInput`.
 fn is_mail_input(name: &str) -> bool {
-    name == "mail" || (name.starts_with("mail") && crate::outside::is_outside_input(name))
+    let ours = name.starts_with("mail") || name.starts_with("chat");
+    name == "mail" || (ours && crate::outside::is_outside_input(name))
 }
 
 /// What Orchevia itself says about a step: numbers and fixed words.

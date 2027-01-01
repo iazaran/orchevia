@@ -210,7 +210,7 @@ model and permissions. **AIs you can install** shows the others.
 <tr>
 <td width="50%" valign="top">
 
-**Connect your apps.** 25 business apps offer 94 ready actions without AI. 144 guided setups are for
+**Connect your apps.** 31 business apps offer 108 ready actions without AI. 144 guided setups are for
 the apps that your AI may use. Each one says how you sign in.
 
 <img src="./docs/images/mcp-setups.webp" alt="Add an app: business apps such as Odoo and Pennylane, and apps for an AI step such as Google Workspace and Slack, with how you sign in." />
@@ -218,7 +218,7 @@ the apps that your AI may use. Each one says how you sign in.
 </td>
 <td width="50%" valign="top">
 
-**Start from a template.** Search 70 templates for code, content, research, media
+**Start from a template.** Search 73 templates for code, content, research, media
 and data, or for mail, news and invoices that start by themselves. Many bring made-up examples, so
 you can test them first. If nothing fits, **Build with AI** starts from your words.
 
@@ -299,6 +299,7 @@ messages and changes.
 | Your work                 | For example                                                                         | It needs                                    |
 | ------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------- |
 | Mails that come in        | Draft a reply for each one, checked against your prices and opening hours           | A mailbox, an AI                            |
+| Messages from customers   | Answer on WhatsApp, Telegram, Slack, Discord or Teams, with your yes or by itself   | A connection, an AI                         |
 | Invoices                  | Read each one, add it to your table once, and show you what is not clear            | A folder. E-invoices need no AI             |
 | Who arrives tomorrow      | Make the list from your bookings each evening                                       | A table, no AI                              |
 | Unpaid invoices           | Prepare friendly reminders in your words                                            | Your list of invoices, or your business app |
@@ -311,8 +312,8 @@ messages and changes.
 | A pull request            | Independent reviews → Summary → You approve the exact comment                       | `gh`, one or more AIs                       |
 | A failed check            | Wait for the checks → on failure, fix and push again, at most as often as you allow | `gh`, a pushed branch                       |
 
-Workflows [start by themselves](./docs/scheduling.md) at a time you choose, on a new mail, post or file,
-on a changed page, or when something happens on GitHub. They wait for you where you want to
+Workflows [start by themselves](./docs/scheduling.md) at a time you choose, on a new message, mail, post
+or file, on a changed page, or when something happens on GitHub. They wait for you where you want to
 decide, on the computer or on [your phone](#take-your-work-with-you).
 
 ### The steps
@@ -322,6 +323,7 @@ decide, on the computer or on [your phone](#take-your-work-with-you).
 | Let an AI write, read, plan, review or change code | AI step                                                                   |
 | Read a page, a feed or an online service           | [Web page or service](./docs/steps-without-ai.md#web-page-or-service)     |
 | Look something up or prepare it in a business app  | [Business app](./docs/business-apps.md)                                   |
+| Answer a customer in a chat, or take over yourself | [Conversations](./docs/messages.md)                                       |
 | Sort, filter, compare or add up a list             | [Work on a list](./docs/steps-without-ai.md#work-on-a-list)               |
 | Take names, dates and amounts out of a text        | [Pick values](./docs/steps-without-ai.md#pick-values-out-of-a-text)       |
 | Keep each record once in a table                   | [Read or save a file](./docs/steps-without-ai.md#keep-records-in-a-table) |
@@ -336,6 +338,9 @@ or a passed test never merges or sends anything unless you add that step.
 
 ### And also
 
+- **Two-way messages.** A message on Telegram, Slack, Discord, WhatsApp or Teams starts a workflow, and the
+  answer goes back into the same conversation. **Inbox → Conversations** keeps the history and hands a
+  conversation over to you. [How to begin](./docs/messages.md)
 - **144 ready-made MCP setups** for the apps your AI may use, such as Google Workspace, Microsoft 365,
   Slack, Notion, Jira, GitHub, Canva and Airtable, thousands more from the public registry, and any
   [online service that describes itself](./docs/steps-without-ai.md#find-a-service-by-name).

@@ -121,9 +121,12 @@ const byMail = new RegExp(
   `(?:^|[^\\p{L}])(?:${ARRIVES}|${FILE})(?: in| an| ein| binnen)? (?:by|per|via|par|with|in|im|met|mit|con|por|en|dans) (?:\\p{L}+ )?(?:${MAIL}|mail ?box|inbox|postfach|posteingang|bo[iî]te mail|buz[oó]n)${EDGE}`,
   'iu',
 );
+/** A few words between two others, up to the edge of a word. */
+const between = (most: number): string =>
+  `(?=[^\\p{L}])[^,.]{0,${String(most)}}?[^\\p{L},.]`;
 /** "a message arrives", "a customer writes to us on WhatsApp", "I get a message". */
 const byMessage = new RegExp(
-  `(?<=^|[^\\p{L}])(?:(?:${MESSAGE})(?![\\p{L}])[^,.]{0,45}?(?<![\\p{L}])(?:${ARRIVES}|${WRITES})|(?:${WRITES}|${ARRIVES})(?![\\p{L}])[^,.]{0,30}?(?<![\\p{L}])(?:${MESSAGE}))${EDGE}`,
+  `(?:^|[^\\p{L}])(?:(?:${MESSAGE})${between(44)}(?:${ARRIVES}|${WRITES})|(?:${WRITES}|${ARRIVES})${between(29)}(?:${MESSAGE}))${EDGE}`,
   'iu',
 );
 const messageWord = word(MESSAGE);

@@ -31,5 +31,8 @@
   "guest-welcome": "check-in letter brief lettre anreise carta",
   "slack-digest": "chat messages summary berichten samenvatting résumé nachrichten zusammenfassung mensajes resumen",
   "price-quote": "estimate proposal voorstel proposition kostenvoranschlag propuesta",
-  "triage-log": "error ci pipeline fout erreur fehler"
+  "triage-log": "error ci pipeline fout erreur fehler",
+  "answer-messages": "chat chatbot bot whatsapp telegram slack discord teams support customer service klantenservice klant service client kundenservice kunden atención al cliente reply antwoord répondre antworten responder",
+  "requests-from-messages": "chat whatsapp telegram slack discord teams leads orders bestellingen commandes bestellungen pedidos aanvragen demandes anfragen solicitudes csv spreadsheet",
+  "reply-when-closed": "chat whatsapp telegram slack discord teams away out of office opening hours autoreply afwezig openingsuren absence horaires fermé abwesenheit öffnungszeiten ausencia horario cerrado"
 }

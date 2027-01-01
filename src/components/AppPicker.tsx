@@ -11,6 +11,7 @@ import type { OtherApp } from '../lib/app-words';
 import {
   APPS_CHECKED,
   availableApps,
+  isOwnApp,
   isTested,
   type AppConnection,
   type AppDeed,
@@ -218,7 +219,7 @@ export function AppPicker({
             <p className="field-hint">
               Made from the official documentation of each app, read on {day}. Try a step
               before you rely on it.{' '}
-              {availableApps().every((one) => !isTested(one)) &&
+              {availableApps().every((one) => isOwnApp(one) || !isTested(one)) &&
                 'None was tested with a real account yet.'}
             </p>
           </>

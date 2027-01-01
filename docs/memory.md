@@ -87,7 +87,7 @@ with a missing input file. Choose **Test it** after creating the workflow to use
 the saved examples. For a real run, remove private details from the notes or log
 and choose a profile without tool or file access. Review the answer in **Runs**.
 
-Search the 70 built-in templates by name or kind. Try **First Workflow** for
+Search the 73 built-in templates by name or kind. Try **First Workflow** for
 a local command and approval, **Ticket to Draft PR** for a code review loop,
 or **Product Launch Kit** for writing. [Motif](./scheduling.md#motif-change-reports)
 compares changes between runs. Templates use the `v1` schema.

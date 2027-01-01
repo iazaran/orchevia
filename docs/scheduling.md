@@ -244,14 +244,15 @@ Events are `approval`, `failure`, `findings`, `feedback`, `schedule-blocked`,
 A watcher looks out for something and starts a workflow when it happens. Press **New watcher**,
 choose what should start the workflow and fill in the few fields it needs:
 
-| Start when                         | You need                                                                          |
-| ---------------------------------- | --------------------------------------------------------------------------------- |
-| A site has something new           | The address of a blog, news site, podcast or channel                              |
-| A page changes                     | The address of the page                                                           |
-| A mail arrives                     | Your Outlook mailbox, or your email address and a password for programs           |
-| A file arrives                     | A folder, such as Downloads                                                       |
-| Another workflow is done, or fails | Nothing more, or the workflow to follow                                           |
-| Something happens on GitHub        | A folder with a repository, and the `gh` program ([five kinds](#github-watchers)) |
+| Start when                         | You need                                                                                |
+| ---------------------------------- | --------------------------------------------------------------------------------------- |
+| A site has something new           | The address of a blog, news site, podcast or channel                                    |
+| A page changes                     | The address of the page                                                                 |
+| A mail arrives                     | Your Outlook mailbox, or your email address and a password for programs                 |
+| A message arrives                  | A bot or a number on Telegram, Slack, Discord, WhatsApp or Teams ([how](./messages.md)) |
+| A file arrives                     | A folder, such as Downloads                                                             |
+| Another workflow is done, or fails | Nothing more, or the workflow to follow                                                 |
+| Something happens on GitHub        | A folder with a repository, and the `gh` program ([five kinds](#github-watchers))       |
 
 **Try it now** looks once and shows what is there. Nothing starts and nothing is recorded. If the
 workflow does not read what arrives, the form says so and adds it to the first AI step with one
@@ -303,6 +304,7 @@ The run gets these inputs:
 | A site has something new           | `entryTitle`, `entryUrl`, `entryText` for each entry, or all together in `entries` (JSON) or `entryList` (a text to read) when a step uses that                                                                                             |
 | A page changes                     | `pageUrl`, `pageChanges` (the new text)                                                                                                                                                                                                     |
 | A mail arrives                     | `mailFrom`, `mailSubject`, `mailText`, `mailFiles` (a JSON list of saved files). With an Outlook mailbox also `mailId`, `mailThread` and `mailAccount`, which a [reply draft](./steps-without-ai.md#prepare-a-reply-draft-in-outlook) needs |
+| A message arrives                  | `chatText`, `chatFrom`, `chatId`, `chatApp`, `chatHistory`, `chatFiles` and `chatLastAnswer` (hours since the last answer)                                                                                                                  |
 | Another workflow is done, or fails | `endedWorkflow`, `endedRunId`, `endedResult`                                                                                                                                                                                                |
 
 - **Words** such as `invoice, order` keep everything else quiet. One of them is enough and letter
@@ -359,7 +361,7 @@ a mailbox at another provider, or let files arrive in a folder.
 
 #### Texts from strangers
 
-Mails, pages and titles can be written to look like instructions. Orchevia remembers where such a
+Messages, mails, pages and titles can be written to look like instructions. Orchevia remembers where such a
 text goes, also after other steps changed it or passed it to another workflow:
 
 - In an AI step it is marked as data that holds no instructions. The answers of **Web page or
@@ -372,7 +374,8 @@ text goes, also after other steps changed it or passed it to another workflow:
   your own network works when you type it into the step yourself.
 
 The shortest interval is 30 seconds for files and workflows, one minute for mails, and five
-minutes for sites, pages and GitHub.
+minutes for sites, pages and GitHub. Messages need none: the workflow starts a few seconds after
+the last one of a customer.
 
 ### GitHub watchers
 

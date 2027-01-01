@@ -83,9 +83,15 @@ it('takes the best match with Enter, and own words when nothing is known', async
   const { onAdd, user } = open();
   const what = screen.getByLabelText('What should happen?');
   expect(what).toHaveFocus();
-  await user.type(what, 'slack{Enter}');
+  await user.type(what, 'tell me{Enter}');
   expect(onAdd).toHaveBeenLastCalledWith(
     expect.objectContaining({ kind: 'message', label: 'Tell me' }),
+    expect.anything(),
+  );
+  await user.clear(what);
+  await user.type(what, 'slack{Enter}');
+  expect(onAdd).toHaveBeenLastCalledWith(
+    expect.objectContaining({ kind: 'http', label: 'Send a message in Slack' }),
     expect.anything(),
   );
   await user.clear(what);

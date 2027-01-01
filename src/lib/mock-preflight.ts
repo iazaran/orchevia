@@ -7,6 +7,7 @@ import type { AgentProfile } from './agents';
 import {
   businessApp,
   findConnection,
+  isOwnApp,
   type AppAction,
   type AppConnection,
 } from './business-apps';
@@ -274,6 +275,17 @@ export function mockPreflight(
   function appStep(action: AppAction, here: Partial<Finding>): void {
     const app = businessApp(action.app);
     if (app === undefined) return;
+    if (isOwnApp(app)) {
+      add({
+        code: 'app-connection-missing',
+        kind: 'app',
+        severity: 'fine',
+        problem: 'Your conversations are on this computer.',
+        place: 'step',
+        ...here,
+      });
+      return;
+    }
     const account = action.account.trim();
     add({
       code: 'app-connection-missing',

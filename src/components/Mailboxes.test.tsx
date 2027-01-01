@@ -247,7 +247,7 @@ describe('an automation with an Outlook mailbox', () => {
       watchers: watchers.map((one) => ({ ...one, workflowId: stored.id })),
     });
     render(<AutomationsView />);
-    const name = watchers.length === 0 ? '+ New watcher' : 'Edit';
+    const name = watchers.length === 0 ? '+ New automation' : 'Edit';
     await user.click(screen.getAllByRole('button', { name })[0]!);
     if (watchers.length === 0)
       await user.click(dialog().getByRole('button', { name: /A mail arrives/ }));

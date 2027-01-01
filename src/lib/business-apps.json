@@ -5200,7 +5200,7 @@
       "name": "Conversations",
       "about": "Answers people who write to you on Slack, WhatsApp, Telegram, Discord or Teams.",
       "words": "chat messages customer service support helpdesk reply answer escalate handover inbox slack whatsapp telegram discord teams",
-      "docs": "https://orchevia.dev/docs/messages",
+      "docs": "https://github.com/iazaran/orchevia/blob/main/docs/messages.md",
       "signIn": { "kind": "none", "keyLabel": "", "steps": [] },
       "base": "https://orchevia.dev",
       "wire": "chats",
@@ -5353,7 +5353,7 @@
           "id": "send-message",
           "name": "Send a message",
           "help": "Writes to a person or a channel, without a message of theirs before it in the run.",
-          "words": "write post notify tell chat dm answer reply",
+          "words": "text notify tell chat dm answer reply",
           "fields": [
             {
               "name": "to",
@@ -5450,7 +5450,7 @@
           "id": "send-message",
           "name": "Send a message",
           "help": "Writes to a person or a channel, without a message of theirs before it in the run.",
-          "words": "write post notify tell chat dm answer reply",
+          "words": "text notify tell chat dm answer reply",
           "fields": [
             {
               "name": "to",
@@ -5485,7 +5485,7 @@
           "id": "send-template",
           "name": "Send an approved template",
           "help": "A message that Meta approved before. It can go out at any time.",
-          "words": "template reminder appointment order confirmation marketing 24 hours",
+          "words": "template reminder order confirmation marketing 24 hours",
           "careful": "Meta charges most of these messages to you. Send them only to people who agreed to it.",
           "fields": [
             {
@@ -5592,7 +5592,7 @@
           "id": "send-message",
           "name": "Send a message",
           "help": "Writes to a person or a channel, without a message of theirs before it in the run.",
-          "words": "write post notify tell chat dm answer reply",
+          "words": "text notify tell chat dm answer reply",
           "fields": [
             {
               "name": "to",
@@ -5620,7 +5620,7 @@
           "id": "send-template",
           "name": "Send an approved template",
           "help": "A message that Meta approved before. It can go out at any time.",
-          "words": "template reminder appointment order confirmation marketing 24 hours",
+          "words": "template reminder order confirmation marketing 24 hours",
           "careful": "Meta and Twilio charge these messages to you. Send them only to people who agreed to it.",
           "fields": [
             {
@@ -5696,7 +5696,7 @@
           "id": "send-message",
           "name": "Send a message",
           "help": "Writes to a person or a channel, without a message of theirs before it in the run.",
-          "words": "write post notify tell chat dm answer reply",
+          "words": "text notify tell chat dm answer reply",
           "fields": [
             {
               "name": "to",
@@ -5772,7 +5772,7 @@
           "id": "send-message",
           "name": "Send a message",
           "help": "Writes to a person or a channel, without a message of theirs before it in the run.",
-          "words": "write post notify tell chat dm answer reply",
+          "words": "text notify tell chat dm answer reply",
           "fields": [
             {
               "name": "to",
@@ -5869,7 +5869,7 @@
           "id": "send-message",
           "name": "Send a message",
           "help": "Writes to a person or a channel, without a message of theirs before it in the run.",
-          "words": "write post notify tell chat dm answer reply",
+          "words": "text notify tell chat dm answer reply",
           "fields": [
             {
               "name": "to",

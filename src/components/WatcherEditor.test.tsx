@@ -34,7 +34,7 @@ async function open(
 ): Promise<void> {
   useAppStore.setState({ workflows, schedules: [], watchers, notifications: [] });
   render(<AutomationsView />);
-  const name = watchers.length === 0 ? '+ New watcher' : 'Edit';
+  const name = watchers.length === 0 ? '+ New automation' : 'Edit';
   await user.click(screen.getAllByRole('button', { name })[0]!);
 }
 
@@ -230,6 +230,9 @@ describe('starting when something happens', () => {
     const [first, second] = [await addWorkflow('First'), await addWorkflow('Second')];
     await open([first, second]);
     await user.click(dialog().getByRole('button', { name: /Another workflow is done/ }));
+    // With two workflows, the person says which one starts.
+    expect(dialog().getByLabelText('Workflow to run')).toHaveValue('');
+    await user.selectOptions(dialog().getByLabelText('Workflow to run'), 'First');
     const which = dialog().getByLabelText('Which workflow?');
     expect(within(which).queryByRole('option', { name: 'First' })).toBeNull();
     await user.selectOptions(which, 'Second');

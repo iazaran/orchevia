@@ -52,6 +52,9 @@ it('puts every built-in in a domain shown on Home and Templates', () => {
     'interview-questions',
     'candidate-answers',
     'job-ad',
+    'answer-messages',
+    'requests-from-messages',
+    'reply-when-closed',
   ]);
   expect(byDomain.get('media')).toEqual(['image-set', 'social-video-cuts']);
   expect(templateDomain('General')).toBe('other');
@@ -77,7 +80,7 @@ it('finds a template by the other words that people use for its work', () => {
     expect(found(query), query).toContain('folder-table');
   expect(found('Rechnungen')).toContain('mail-invoices');
   expect(found('vertalen')).toEqual(['translate-document']);
-  expect(found('holiday')).toEqual(['trip-itinerary']);
+  expect(found('holiday')).toEqual(['trip-itinerary', 'reply-when-closed']);
   // Little words alone are still looked for, and every other word has to fit.
   expect(found('my').length).toBeLessThan(builtinTemplates().length);
   expect(found('scan holiday')).toEqual([]);

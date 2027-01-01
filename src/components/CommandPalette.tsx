@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { choiceTitle, findAppChoices } from '../lib/app-choices';
 import { startWithAction } from '../lib/app-start';
 import { appNames } from '../lib/app-words';
-import { availableApps, type BusinessApp } from '../lib/business-apps';
+import { availableApps, isOwnApp, type BusinessApp } from '../lib/business-apps';
 import { findable, shown, t } from '../lib/language';
 import { mergeActiveRuns, runPriority, unfinished } from '../lib/dashboard';
 import { formatTime } from '../lib/time';
@@ -15,7 +15,6 @@ import { confirmDialog } from './ConfirmDialog';
 import { Icon, type IconName } from './Icon';
 import { mayFindRepeats } from './RepeatedWork';
 import { Modal } from './Modal';
-import { AI_STEP } from './OnboardingWizard';
 import { useAppConnections } from './useAppConnections';
 
 export interface PaletteCommand {
@@ -109,6 +108,14 @@ const PLACES: {
     keywords: 'settings dark light theme mode night colors look simple advanced',
   },
   {
+    section: 'settings-messages-title',
+    view: 'apps',
+    label: 'Messages',
+    icon: 'inbox',
+    keywords:
+      'settings connect chat whatsapp telegram slack discord teams bot customers reply',
+  },
+  {
     section: 'settings-mailboxes-title',
     view: 'apps',
     label: 'Mailboxes',
@@ -180,7 +187,12 @@ const appCommand = (app: BusinessApp): PaletteCommand => ({
   app,
   keywords: [app.about, app.words, ...appNames(app.id)].join('\n'),
   run: () => {
-    useAppStore.getState().setAppsOpen(app.id);
+    const store = useAppStore.getState();
+    if (!isOwnApp(app)) store.setAppsOpen(app.id);
+    else {
+      store.setOpenChat('');
+      store.setView('inbox');
+    }
   },
 });
 
@@ -243,7 +255,7 @@ export function CommandPalette({
         icon: 'agents' as const,
         keywords: 'add install sign in model claude codex chatgpt gemini',
         run: () => {
-          store().setWizardOpen(true, AI_STEP);
+          store().setConnectAiOpen(true);
         },
       },
       mayEdit() && {

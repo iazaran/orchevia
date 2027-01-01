@@ -103,12 +103,12 @@ it('asks nothing when only the kind of a new watcher was chosen', async () => {
       <ConfirmHost />
     </>,
   );
-  await user.click(screen.getByRole('button', { name: /New watcher/ }));
+  await user.click(screen.getByRole('button', { name: '+ New automation' }));
   await user.click(screen.getByRole('button', { name: /^A page changes/ }));
   await user.click(screen.getByRole('dialog'));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
-  await user.click(screen.getByRole('button', { name: /New watcher/ }));
+  await user.click(screen.getByRole('button', { name: '+ New automation' }));
   await user.click(screen.getByRole('button', { name: /^A page changes/ }));
   await user.type(screen.getByLabelText('Address of the page'), 'example.com');
   await user.click(screen.getByRole('dialog'));

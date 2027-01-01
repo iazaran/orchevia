@@ -292,6 +292,7 @@ export const appDeeds = (app: BusinessApp): AppDeed[] => app.actions.filter(offe
  * not, the interface says so where people choose, connect and use it.
  */
 export const isTested = (app: BusinessApp, deed?: AppDeed): boolean =>
+  isOwnApp(app) ||
   app.tested !== undefined ||
   (deed === undefined ? appDeeds(app) : [deed]).every((one) => one.tested !== undefined);
 

@@ -78,12 +78,31 @@ export type Change = (patch: Partial<Watcher>) => void;
 export function KindChoice({
   value,
   onPick,
+  onTime,
 }: {
   value?: WatcherKind | undefined;
   onPick: (kind: WatcherKind) => void;
+  /** Opens the form for a time instead. */
+  onTime?: (() => void) | undefined;
 }): React.JSX.Element {
   return (
     <>
+      {onTime !== undefined && (
+        <section className="watch-group" aria-label="Time">
+          <h4>Time</h4>
+          <div className="choice-grid">
+            <button type="button" className="choice-card" onClick={onTime}>
+              <span className="choice-card-icon">
+                <Icon name="clock" />
+              </span>
+              <span className="choice-card-text">
+                <strong>At a time</strong>
+                <span>Once, every day, on some days or again and again.</span>
+              </span>
+            </button>
+          </div>
+        </section>
+      )}
       {KIND_GROUPS.map((group) => (
         <section key={group.title} className="watch-group" aria-label={group.title}>
           <h4>{group.title}</h4>
@@ -750,6 +769,7 @@ export function WatcherEditor({
   kindKnown = false,
   onCancel,
   onSave,
+  onTime,
   onAlongside,
 }: {
   initial: Watcher;
@@ -759,6 +779,8 @@ export function WatcherEditor({
   kindKnown?: boolean;
   onCancel: () => void;
   onSave: (watcher: Watcher) => Promise<void>;
+  /** A time should start it instead of something that happens. */
+  onTime?: (() => void) | undefined;
   /** Compare it with the own work first, instead of turning it on. */
   onAlongside?: ((watcher: Watcher) => void) | undefined;
 }): React.JSX.Element {
@@ -936,7 +958,11 @@ export function WatcherEditor({
           What should start the workflow?
         </h3>
         <div className="modal-body">
-          <KindChoice value={chosen ? form.kind : undefined} onPick={changeKind} />
+          <KindChoice
+            value={chosen ? form.kind : undefined}
+            onPick={changeKind}
+            onTime={isNew && !kindKnown ? onTime : undefined}
+          />
         </div>
         <div className="modal-footer">
           <button

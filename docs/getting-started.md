@@ -97,7 +97,7 @@ Orchevia only looks. It never opens, moves or changes your files.
 
 ## Try a run with an approval
 
-You can search the 70 built-in templates by the job you want to do.
+You can search the 73 built-in templates by the job you want to do.
 
 1. In **Templates**, choose **First Workflow**, then **Create workflow**. It needs
    no AI account.

@@ -209,11 +209,14 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
   }, []);
 
   const [firstWorkflow] = workflows;
-  const newSchedule = (): void => {
-    if (firstWorkflow !== undefined) setEditingSchedule(emptySchedule(firstWorkflow));
+  const newSchedule = (workflowId: string | undefined): void => {
+    const workflow = workflows.find(({ id }) => id === workflowId) ?? firstWorkflow;
+    if (workflow !== undefined) setEditingSchedule(emptySchedule(workflow));
   };
+  // With more than one workflow, the person says which of them it is.
   const newWatcher = (): void => {
-    if (firstWorkflow !== undefined) setEditingWatcher(emptyWatcher(firstWorkflow.id));
+    if (firstWorkflow !== undefined)
+      setEditingWatcher(emptyWatcher(workflows.length === 1 ? firstWorkflow.id : ''));
   };
   // Another page saved the workflow before it opened this form.
   const closeForm = (): void => {
@@ -490,6 +493,18 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
       });
   };
 
+  // On an empty page it stands in the middle, where the page explains itself.
+  const newAutomation = mayEdit() && (
+    <button
+      className="btn btn-primary"
+      data-help="automation-new"
+      disabled={firstWorkflow === undefined}
+      onClick={newWatcher}
+    >
+      + New automation
+    </button>
+  );
+
   return (
     <>
       <div className="topbar">
@@ -499,26 +514,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
           What starts by itself, and how you hear about it.
         </span>
         <div className="topbar-actions">
-          {mayEdit() && (
-            <>
-              <button
-                className="btn btn-primary"
-                data-help="automation-schedule"
-                disabled={firstWorkflow === undefined}
-                onClick={newSchedule}
-              >
-                + New schedule
-              </button>
-              <button
-                className="btn"
-                data-help="automation-watcher"
-                disabled={firstWorkflow === undefined}
-                onClick={newWatcher}
-              >
-                + New watcher
-              </button>
-            </>
-          )}
+          {schedules.length + watchers.length > 0 && newAutomation}
           <button className="btn" onClick={reload}>
             Refresh
           </button>
@@ -552,20 +548,12 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
             <h2>Nothing starts by itself yet</h2>
             <p>
               Let a workflow start at the times you choose, or when something happens: a
-              new mail, a new entry on a site, a file in a folder or news on GitHub.
+              new mail or message, a new entry on a site, a file in a folder or news on
+              GitHub.
             </p>
             {mayEdit() && (
               <div className="template-actions">
-                {firstWorkflow !== undefined && (
-                  <>
-                    <button className="btn btn-primary" onClick={newSchedule}>
-                      At a time
-                    </button>
-                    <button className="btn btn-primary" onClick={newWatcher}>
-                      When something happens
-                    </button>
-                  </>
-                )}
+                {firstWorkflow !== undefined && newAutomation}
                 <button
                   className={`btn${firstWorkflow === undefined ? ' btn-primary' : ''}`}
                   onClick={() => {
@@ -776,8 +764,8 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
                 checked={backgroundMode}
                 onChange={toggleBackground}
                 label="Keep running when the window closes"
-                onText="Keep running when closed"
-                offText="Quit when closed"
+                onText="Keeps running when you close the window"
+                offText="Stops when you close the window"
               />
             </div>
             <p className="field-hint" style={{ margin: '8px 0 0' }}>
@@ -881,6 +869,10 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
               kindKnown={kindKnown}
               onCancel={closeForm}
               onSave={saveWatcher}
+              onTime={() => {
+                setEditingWatcher(null);
+                newSchedule(editingWatcher.workflowId);
+              }}
               // Once it is saved, or the comparison was already there, this is
               // no question any more.
               onAlongside={

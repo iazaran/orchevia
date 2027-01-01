@@ -5,7 +5,7 @@ customer, list unpaid invoices, write a draft invoice, add a row in Excel. You c
 the action by name, fill in a small form and connect the app once. No AI takes part, and you need
 no technical knowledge.
 
-> **In 1.5.0**, 25 apps offer 94 actions. We used the providers’ documentation and tested
+> **In 1.5.0**, 31 apps offer 108 actions. We used the providers’ documentation and tested
 > with local stand-ins. **None has been tested with a real account.** Start with a read,
 > check the result in the app and rehearse any change first.
 
@@ -57,7 +57,7 @@ connect, also when you cancel. On a paired phone, connect the app on the compute
 Press **Connect** in a step, or open **Settings → Apps → Business apps**. The window says where the
 app shows its key. Paste it and press **Connect**: Orchevia asks the app whether the key works before it keeps
 it. **+ Add an app** marks the apps that are connected or set up already, and opens them. HubSpot,
-Pipedrive, Stripe, Excel, GitHub, GitLab and Airtable can be used in two ways there: with ready actions, without AI, or as
+Pipedrive, Stripe, Excel, GitHub, GitLab, Airtable and Slack can be used in two ways there: with ready actions, without AI, or as
 tools for an AI step. The two are set up separately.
 
 - The key stays in the password store of your computer and goes only to that app. It is not in
@@ -100,6 +100,16 @@ tools for an AI step. The two are set up separately.
 | [ClickUp](https://developer.clickup.com/docs/authentication)                                                                  | List workspaces; List spaces; List tasks                                                             |                                                                                  |
 | [Brevo](https://developers.brevo.com/docs/getting-started)                                                                    | List contact lists; List contacts                                                                    |                                                                                  |
 | [Clockify](https://docs.clockify.me/)                                                                                         | List workspaces; List projects                                                                       |                                                                                  |
+| [Conversations](https://github.com/iazaran/orchevia/blob/main/docs/messages.md)                                               | Read a conversation; List conversations                                                              | Answer in a conversation; Hand a conversation over to a person                   |
+| [Slack](https://docs.slack.dev/app-manifests/)                                                                                | List conversations                                                                                   | Send a message                                                                   |
+| [WhatsApp Business](https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started)                    | List conversations                                                                                   | Send a message; Send an approved template                                        |
+| [WhatsApp with Twilio](https://www.twilio.com/docs/whatsapp/self-sign-up)                                                     | List conversations                                                                                   | Send a message; Send an approved template                                        |
+| [Telegram](https://core.telegram.org/bots#how-do-i-create-a-bot)                                                              | List conversations                                                                                   | Send a message                                                                   |
+| [Discord](https://docs.discord.com/developers/quick-start/getting-started)                                                    | List conversations                                                                                   | Send a message                                                                   |
+| [Microsoft Teams](https://learn.microsoft.com/microsoftteams/platform/concepts/build-and-test/teams-developer-portal)         | List conversations                                                                                   | Send a message                                                                   |
+
+**Conversations** is no app to connect. Its steps answer people on any of the services for messages that
+you connected. [Messages from customers](./messages.md) explains it, with the setup of each service.
 
 ### Read a list without AI
 

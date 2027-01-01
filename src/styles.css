@@ -3875,6 +3875,24 @@ fieldset > .check-row + .field {
   }
 }
 
+.automation-card .profile-facts {
+  grid-template-columns: 1fr;
+}
+
+.automation-card .profile-facts > div {
+  display: grid;
+  grid-template-columns: minmax(84px, 2fr) minmax(0, 5fr);
+  gap: 2px 12px;
+  align-items: baseline;
+}
+
+.automation-card .profile-facts dd {
+  font-family: inherit;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .profile-facts dd.profile-fact-risk {
   color: var(--warning);
   font-weight: 700;

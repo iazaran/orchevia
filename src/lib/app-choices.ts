@@ -8,6 +8,7 @@ import type { NewStep } from './add-step';
 import { askedFor, plainWords, type Asked, type OtherApp } from './app-words';
 import {
   appActionTitle,
+  isOwnApp,
   offersDeed,
   appFamily,
   availableApps,
@@ -56,7 +57,7 @@ export const APP_CHOICES: readonly AppChoice[] = BUSINESS_APPS.flatMap((app) =>
 /** The title in the language of the person. Its words alone are too few for
  * `shown` to know that it is one of ours. */
 export const choiceTitle = ({ app, deed }: AppChoice): string =>
-  t('{0} in {1}', [shown(deed.name), app.name]);
+  isOwnApp(app) ? shown(deed.name) : t('{0} in {1}', [shown(deed.name), app.name]);
 
 export const isConnected = (
   app: BusinessApp,

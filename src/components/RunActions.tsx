@@ -69,6 +69,26 @@ export function RunAgain({ run }: { run: StoredRun }): React.JSX.Element | null 
   );
 }
 
+/** The chat whose message started this run, with everything before and after it. */
+export function RunConversation({ run }: { run: StoredRun }): React.JSX.Element | null {
+  const id = run.inputs?.chatId ?? '';
+  const there = useAppStore((s) => s.chats.some((chat) => chat.id === id));
+  if (!there) return null;
+  return (
+    <button
+      type="button"
+      className="btn btn-ghost"
+      onClick={() => {
+        const store = useAppStore.getState();
+        store.setOpenChat(id);
+        store.setView('inbox');
+      }}
+    >
+      Open the conversation
+    </button>
+  );
+}
+
 /** What few people need for a finished run. */
 export function RunMore({
   run,

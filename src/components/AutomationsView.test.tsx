@@ -139,8 +139,7 @@ it('goes to the empty address of a new watcher', async () => {
   useAppStore.setState({ schedules: [], watchers: [], notifications: [] });
   const user = userEvent.setup();
   render(<AutomationsView />);
-  const [add] = screen.getAllByRole('button', { name: '+ New watcher' });
-  await user.click(add as HTMLElement);
+  await user.click(screen.getByRole('button', { name: '+ New automation' }));
   await user.click(screen.getByRole('button', { name: /^A page changes/ }));
   const save = screen.getByRole('button', { name: 'Save watcher' });
   await waitFor(() => expect(save).toBeEnabled());
@@ -163,8 +162,8 @@ it('asks for an answer with the name of something that every object has', async 
   });
   const user = userEvent.setup();
   render(<AutomationsView />);
-  const [add] = screen.getAllByRole('button', { name: '+ New schedule' });
-  await user.click(add as HTMLElement);
+  await user.click(screen.getByRole('button', { name: '+ New automation' }));
+  await user.click(screen.getByRole('button', { name: /^At a time/ }));
   await user.click(screen.getByRole('button', { name: 'Save schedule' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(
     '“Who builds it” needs an answer.',
@@ -183,8 +182,8 @@ it('waits for Save before naming a missing schedule field', async () => {
   });
   const user = userEvent.setup();
   render(<AutomationsView />);
-  const [newSchedule] = screen.getAllByRole('button', { name: '+ New schedule' });
-  await user.click(newSchedule as HTMLElement);
+  await user.click(screen.getByRole('button', { name: '+ New automation' }));
+  await user.click(screen.getByRole('button', { name: /^At a time/ }));
   const name = screen.getByLabelText('Name');
   expect(name).toHaveValue('Review');
   await user.clear(name);
@@ -524,7 +523,8 @@ it('takes the time along, and asks once for what is more than reading', async ()
   });
   const user = userEvent.setup();
   render(<AutomationsView />);
-  await user.click(screen.getByRole('button', { name: 'At a time' }));
+  await user.click(screen.getByRole('button', { name: '+ New automation' }));
+  await user.click(screen.getByRole('button', { name: /^At a time/ }));
   await user.selectOptions(screen.getByLabelText('Hour'), '21');
   await user.selectOptions(screen.getByLabelText('Minute'), '05');
   await user.click(screen.getByRole('radio', { name: 'Some days' }));
@@ -599,7 +599,7 @@ it('says that a workflow from another page stays without its start', async () =>
       "The workflow 'Review' is saved. It does not start by itself yet.",
     ),
   ).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'When something happens' }));
+  await user.click(screen.getByRole('button', { name: '+ New automation' }));
   expect(
     screen.getByRole('heading', { name: 'What should start the workflow?' }),
   ).toBeVisible();

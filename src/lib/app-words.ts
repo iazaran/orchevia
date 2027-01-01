@@ -181,7 +181,10 @@ export function askedFor(query: string): Asked {
   if (typed.join(' ') === 'to do') typed.unshift('microsoft');
   // Short directory aliases like “bill it” or “xlsx” can mean other things in prose.
   for (const [app, names] of Object.entries(list.searchOnly)) {
-    if (parts(names).includes(typed.join(' '))) return askedFor(app);
+    if (parts(names).includes(typed.join(' ')))
+      return askedFor(
+        parts((list.names as Record<string, string>)[app] ?? app)[0] ?? app,
+      );
   }
   const left: (string | null)[] = [...typed];
   const found = new Map<number, Entry[]>();

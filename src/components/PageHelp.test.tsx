@@ -30,23 +30,28 @@ it('names guides and places that exist', () => {
   }
 });
 
+it('promises to show nothing that is not on the page', () => {
+  render(<PageHelp />);
+  const help = screen.getByRole('dialog', { name: 'Help: Automations' });
+  expect(within(help).queryByRole('button', { name: /^Show me/ })).toBeNull();
+});
+
 it('explains the open page, and shows the part that it talks about', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   render(
-    <button type="button" data-help="automation-schedule">
-      + New schedule
+    <button type="button" data-help="automation-new">
+      + New automation
     </button>,
   );
   render(<PageHelp />);
   const help = screen.getByRole('dialog', { name: 'Help: Automations' });
   expect(help).toHaveTextContent('What starts by itself');
-  // The other place is not on the page now, so nothing promises to show it.
   expect(
-    within(help).queryByRole('button', {
+    within(help).getByRole('button', {
       name: 'Show me: Start when something new comes',
     }),
-  ).toBeNull();
+  ).toBeVisible();
   await user.click(
     within(help).getByRole('button', { name: 'Show me: Start at a time' }),
   );
@@ -54,7 +59,7 @@ it('explains the open page, and shows the part that it talks about', async () =>
   act(() => {
     vi.advanceTimersByTime(10);
   });
-  const place = screen.getByRole('button', { name: '+ New schedule', hidden: true });
+  const place = screen.getByRole('button', { name: '+ New automation', hidden: true });
   expect(place).toHaveClass('help-pointed');
   expect(place).toHaveFocus();
   act(() => {

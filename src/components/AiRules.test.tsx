@@ -75,6 +75,8 @@ it('has one text for all AI steps in the settings of the workflow', async () => 
     'Insert an answer or the date…',
     'Input: The mail',
     'Date of the run',
+    'Time of the run',
+    'Weekday of the run',
     'Name of the workflow',
   ]);
   await user.selectOptions(insert, 'Date of the run');
