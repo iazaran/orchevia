@@ -66,6 +66,18 @@ describe('an AI that did not answer', () => {
     expect(found.second).toContain('when Writer does not answer');
   });
 
+  it('says when the maker stopped the model', () => {
+    const old = { ...claude, model: 'claude-sonnet-4-5' };
+    expect(failed('noModel', old)).toMatchObject({
+      title: 'The AI model Claude Sonnet 4.5 is not there any more.',
+      advice: expect.stringContaining('stopped it on November 30, 2026') as string,
+      open: { view: 'agents' },
+    });
+    expect(failed('noModel', { ...claude, model: 'sonnet' }).title).toMatch(
+      /cannot use its model/,
+    );
+  });
+
   it('offers no other AI where one is chosen or none can help', () => {
     expect(failed('planLimit', { ...claude, secondChoice: 'x' }).second).toBeUndefined();
     expect(failed('planLimit', claude, { sessionGroup: 'g' }).second).toBeUndefined();

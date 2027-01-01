@@ -86,6 +86,9 @@
  "Choose an available app for {0} or leave it for later.": [
   0
  ],
+ "Choose another model than {0}": [
+  0
+ ],
  "Choose the company of the connection “{0}” to {1} in Settings under Apps.": [
   1
  ],
@@ -103,6 +106,9 @@
  ],
  "Choose {0}: {1}": [
   1
+ ],
+ "Close the note about {0}": [
+  0
  ],
  "Commit {0} is not pushed: push it to {1} before waiting for a review of pull request #{2}.": [
   1
@@ -493,6 +499,9 @@
  ],
  "The AI '{0}', which checks the answer, sends its texts to {1}, outside this computer.": [
   1
+ ],
+ "The AI model {0} is not there any more.": [
+  0
  ],
  "The answer of {0} cannot be read. Check the address of the connection “{1}”.": [
   0
@@ -1087,6 +1096,12 @@
   2
  ],
  "{0} starts {1}.": [
+  0
+ ],
+ "{0} stopped on {1}.": [
+  0
+ ],
+ "{0} stops on {1}.": [
   0
  ],
  "{0} was signed out, so {1} did this step.": [

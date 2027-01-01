@@ -1,0 +1,225 @@
+[
+  {
+    "where": ["claude", "direct:anthropic", "opencode:anthropic"],
+    "source": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+    "read": "2027-01-01",
+    "models": [
+      {
+        "name": "Claude Opus 4.5",
+        "ids": ["claude-opus-4-5", "claude-opus-4-5-20251101"],
+        "ends": "2027-01-22",
+        "next": "claude-opus-5-6"
+      },
+      {
+        "name": "Claude Sonnet 4.5",
+        "ids": ["claude-sonnet-4-5", "claude-sonnet-4-5-20250929"],
+        "ends": "2026-11-30",
+        "next": "claude-sonnet-5-6"
+      }
+    ]
+  },
+  {
+    "where": ["direct:openai"],
+    "source": "https://developers.openai.com/api/docs/deprecations",
+    "read": "2027-01-01",
+    "models": [
+      {
+        "name": "GPT-4o",
+        "ids": ["gpt-4o", "gpt-4o-2024-08-06", "gpt-4o-2024-11-20"],
+        "ends": "2027-01-14",
+        "next": "gpt-6-luna"
+      },
+      {
+        "name": "GPT-4o mini",
+        "ids": ["gpt-4o-mini", "gpt-4o-mini-2024-07-18"],
+        "ends": "2027-01-14",
+        "next": "gpt-6-luna"
+      },
+      {
+        "name": "GPT-4.1",
+        "ids": ["gpt-4.1", "gpt-4.1-2025-04-14"],
+        "ends": "2027-01-14",
+        "next": "gpt-6-luna"
+      },
+      {
+        "name": "GPT-4.1 mini",
+        "ids": ["gpt-4.1-mini", "gpt-4.1-mini-2025-04-14"],
+        "ends": "2027-01-14",
+        "next": "gpt-6-luna"
+      },
+      {
+        "name": "GPT-5.1",
+        "ids": ["gpt-5.1", "gpt-5.1-2025-11-13"],
+        "ends": "2027-04-01",
+        "next": "gpt-6.2-sol"
+      },
+      {
+        "name": "GPT-5.3-Codex",
+        "ids": ["gpt-5.3-codex"],
+        "ends": "2027-04-01",
+        "next": "gpt-6.2-sol"
+      },
+      {
+        "name": "GPT-5.4 nano",
+        "ids": ["gpt-5.4-nano", "gpt-5.4-nano-2026-03-17"],
+        "ends": "2027-04-01",
+        "next": "gpt-6-luna"
+      },
+      {
+        "name": "GPT-5",
+        "ids": ["gpt-5", "gpt-5-2025-08-07"],
+        "ends": "2026-12-11",
+        "next": "gpt-6.2-sol"
+      },
+      {
+        "name": "GPT-5 mini",
+        "ids": ["gpt-5-mini", "gpt-5-mini-2025-08-07"],
+        "ends": "2026-12-11",
+        "next": "gpt-6.1-terra"
+      },
+      {
+        "name": "GPT-5 nano",
+        "ids": ["gpt-5-nano", "gpt-5-nano-2025-08-07"],
+        "ends": "2026-12-11",
+        "next": "gpt-6-luna"
+      },
+      {
+        "name": "GPT-5 pro",
+        "ids": ["gpt-5-pro", "gpt-5-pro-2025-10-06"],
+        "ends": "2026-12-11"
+      },
+      {
+        "name": "o3",
+        "ids": ["o3", "o3-2025-04-16"],
+        "ends": "2026-12-11",
+        "next": "gpt-6.2-sol"
+      },
+      {
+        "name": "o3-pro",
+        "ids": ["o3-pro", "o3-pro-2025-06-10"],
+        "ends": "2026-12-11"
+      },
+      {
+        "name": "o4-mini",
+        "ids": ["o4-mini", "o4-mini-2025-04-16"],
+        "ends": "2026-10-23",
+        "next": "gpt-5.6-terra"
+      },
+      {
+        "name": "o3-mini",
+        "ids": ["o3-mini", "o3-mini-2025-01-31"],
+        "ends": "2026-10-23",
+        "next": "gpt-5.6-sol"
+      },
+      {
+        "name": "o1",
+        "ids": ["o1", "o1-2024-12-17"],
+        "ends": "2026-10-23",
+        "next": "gpt-5.6-sol"
+      },
+      {
+        "name": "GPT-4.1 nano",
+        "ids": ["gpt-4.1-nano", "gpt-4.1-nano-2025-04-14"],
+        "ends": "2026-10-23",
+        "next": "gpt-5.6-luna"
+      },
+      {
+        "name": "GPT-4 Turbo",
+        "ids": ["gpt-4-turbo", "gpt-4-turbo-2024-04-09"],
+        "ends": "2026-10-23",
+        "next": "gpt-5.6-sol"
+      },
+      {
+        "name": "GPT-4",
+        "ids": ["gpt-4", "gpt-4-0613"],
+        "ends": "2026-10-23",
+        "next": "gpt-5.6-sol"
+      },
+      {
+        "name": "GPT-3.5 Turbo",
+        "ids": ["gpt-3.5-turbo", "gpt-3.5-turbo-0125"],
+        "ends": "2026-10-23",
+        "next": "gpt-5.6-terra"
+      }
+    ]
+  },
+  {
+    "where": ["codex"],
+    "source": "https://learn.chatgpt.com/docs/models",
+    "read": "2027-01-01",
+    "models": [
+      {
+        "name": "GPT-5.3-Codex-Spark",
+        "ids": ["gpt-5.3-codex-spark"],
+        "ends": "2026-09-14"
+      }
+    ]
+  },
+  {
+    "where": ["direct:google"],
+    "source": "https://ai.google.dev/gemini-api/docs/deprecations",
+    "read": "2027-01-01",
+    "models": [
+      {
+        "name": "Gemini 2.0 Flash",
+        "ids": ["gemini-2.0-flash", "gemini-2.0-flash-001"],
+        "ends": "2026-06-01",
+        "next": "gemini-3.6-flash"
+      },
+      {
+        "name": "Gemini 2.0 Flash-Lite",
+        "ids": ["gemini-2.0-flash-lite", "gemini-2.0-flash-lite-001"],
+        "ends": "2026-06-01",
+        "next": "gemini-3.1-flash-lite"
+      }
+    ]
+  },
+  {
+    "where": ["direct:mistral"],
+    "source": "https://docs.mistral.ai/models",
+    "read": "2027-01-01",
+    "models": [
+      {
+        "name": "Codestral 25.08",
+        "ids": ["codestral-2508"],
+        "ends": "2026-12-31"
+      }
+    ]
+  },
+  {
+    "where": ["direct:groq"],
+    "source": "https://console.groq.com/docs/deprecations",
+    "read": "2027-01-01",
+    "models": [
+      {
+        "name": "Groq Compound",
+        "ids": ["groq/compound"],
+        "ends": "2026-09-21"
+      },
+      {
+        "name": "Groq Compound Mini",
+        "ids": ["groq/compound-mini"],
+        "ends": "2026-09-21"
+      }
+    ]
+  },
+  {
+    "where": ["direct:deepseek"],
+    "source": "https://api-docs.deepseek.com/updates",
+    "read": "2027-01-01",
+    "models": [
+      {
+        "name": "deepseek-chat",
+        "ids": ["deepseek-chat"],
+        "ends": "2026-07-24",
+        "next": "deepseek-flash"
+      },
+      {
+        "name": "deepseek-reasoner",
+        "ids": ["deepseek-reasoner"],
+        "ends": "2026-07-24",
+        "next": "deepseek-flash"
+      }
+    ]
+  }
+]

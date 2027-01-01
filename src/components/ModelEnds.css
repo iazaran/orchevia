@@ -1,0 +1,30 @@
+.model-ends {
+  display: grid;
+  gap: 8px;
+}
+
+.model-ends p,
+.model-ends .notice {
+  margin: 0;
+}
+
+.model-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.model-end > span {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.model-end-help {
+  padding: 8px 12px;
+  font-size: 13px;
+  border: 1px solid var(--border-soft);
+  border-inline-start: 3px solid var(--warning);
+  border-radius: var(--radius-m);
+}
