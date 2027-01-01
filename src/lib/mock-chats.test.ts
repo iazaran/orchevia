@@ -30,7 +30,7 @@ it('puts who needs a person first, until an answer by hand', async () => {
   const anna = letter('Anna', 'I want my money back');
   letter('Ben', 'Are you open?');
   await backend.setChatState(anna, 'person');
-  const needs = async () =>
+  const needs = async (): Promise<(string | boolean)[][]> =>
     (await backend.listChats()).map(({ name, needsYou }) => [name, needsYou]);
   expect(await needs()).toEqual([
     ['Anna', true],

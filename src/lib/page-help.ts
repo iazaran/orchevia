@@ -207,6 +207,8 @@ export const PAGE_HELP: Record<View, PageHelp> = {
   conversations: {
     title: 'Conversations',
     what: 'Everybody who wrote to you on WhatsApp, Telegram, Slack, Discord or Teams, with every message and every answer.',
+    inBrowser:
+      'You connect a service in Orchevia on your computer. Here you can read, answer and give a conversation back.',
     ways: [
       {
         want: 'Answer a customer yourself',
@@ -300,6 +302,7 @@ export const PAGE_HELP: Record<View, PageHelp> = {
   settings: {
     title: 'Settings',
     what: 'How Orchevia looks, when it tells you something, and what it may do.',
+    inBrowser: 'Backups and updates are in Orchevia on your computer.',
     ways: [
       {
         want: 'See less, or more',
@@ -353,6 +356,8 @@ export const PAGE_HELP: Record<View, PageHelp> = {
   apps: {
     title: 'Apps',
     what: 'The programs that your workflows work with: your shop, your bookkeeping, your mailbox and more.',
+    inBrowser:
+      'You connect apps, messages and mailboxes in Orchevia on your computer. Your workflows can use them when you start them here.',
     ways: [
       {
         want: 'Connect an app',

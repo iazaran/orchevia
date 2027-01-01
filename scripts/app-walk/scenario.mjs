@@ -14,7 +14,7 @@ export const PAGES = [
 ];
 /** The line under the title: the name itself is on every page, in the tabs. */
 export const SECTIONS = [
-  ['AI agents', 'the job of each one, and what they may do'],
+  ['Your AIs', 'the job of each one, and what they may do'],
   ['Apps', 'What your workflows can open'],
   ['Keys', 'Keys of online services, kept safely on this computer'],
   ['Websites', 'Lists on websites that you showed once'],
@@ -22,7 +22,7 @@ export const SECTIONS = [
   ['Playbooks', 'What Orchevia knows about each of your projects'],
   ['Memory', 'What a run remembers for the next one'],
   ['Usage & costs', 'What the work of your AIs costs, and what it brings'],
-  ['General', 'your work and how Orchevia looks'],
+  ['General', 'Language, how Orchevia looks, your work'],
 ];
 /** The page of a run says how many steps are done until all of them are. */
 export const ALL_DONE =
@@ -126,9 +126,9 @@ export async function walk(open, log = console.log) {
     await press('Approve & continue');
     await sees(ALL_DONE, 'the approved run', 40);
     await press('Automations');
-    await press('When something happens');
+    await press('+ New automation');
     await sees('What should start the workflow?', 'the choice of a start');
-    await press('Close watcher editor');
+    await press('Cancel');
     await quit();
 
     // The second start knows the data of the first.
