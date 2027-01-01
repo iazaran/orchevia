@@ -152,6 +152,9 @@ impl Cloud {
         let got = self.got();
         assert!(got.len() >= at_least, "only {} requests", got.len());
         for request in got {
+            // Every question tells the day, and the name of the first month has a
+            // name of these mails in it.
+            let request = request.replace(" January ", " ");
             for value in PRIVATE {
                 assert!(!request.contains(value), "{value} is in\n{request}");
             }
