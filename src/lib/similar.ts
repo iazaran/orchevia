@@ -16,6 +16,9 @@ const COMMON = new Set(
   ).split(' '),
 );
 
+/** A word that says nothing about what somebody looks for. */
+export const isFiller = (word: string): boolean => word.length < 3 || COMMON.has(word);
+
 /** Twin of `words` in `draft_context.rs`. */
 export function goalWords(text: string): Set<string> {
   const found = new Set<string>();

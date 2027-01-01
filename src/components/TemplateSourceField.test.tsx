@@ -90,10 +90,15 @@ it('offers to connect the app when there is no connection', async () => {
   // The table is no question any more, and its examples are gone.
   expect(within(window).queryByText(ASKED)).toBeNull();
   expect(within(window).queryByText(/made-up examples/)).toBeNull();
-  expect(create(window)).toBeDisabled();
+  await user.click(create(window));
+  expect(within(window).getByRole('alert')).toHaveTextContent(
+    'Choose a connection first.',
+  );
+  expect(within(window).getByLabelText('Connection to Pennylane')).toHaveFocus();
+  expect(await backend.listWorkflows()).toHaveLength(1);
   await expectNoAxeViolations(window);
   await user.selectOptions(source(window), 'A table file');
-  expect(create(window)).toBeEnabled();
+  expect(within(window).queryByRole('alert')).toBeNull();
 });
 
 it('lets the person choose one of several connections', async () => {
@@ -104,7 +109,8 @@ it('lets the person choose one of several connections', async () => {
   const connection = await within(window).findByLabelText('Connection to Pennylane');
   // Nobody guesses which one is meant.
   expect(connection).toHaveValue('');
-  expect(create(window)).toBeDisabled();
+  await user.click(create(window));
+  expect(connection).toHaveFocus();
   await user.selectOptions(connection, 'Workshop');
   await user.click(create(window));
   await waitFor(async () => {

@@ -184,7 +184,12 @@ it('asks for the repository before creating a workflow from a template', async (
     name: 'Use template Ticket to Draft PR',
   });
   const create = within(dialog).getByRole('button', { name: 'Create workflow' });
-  expect(create).toBeDisabled();
+  await waitFor(() => expect(create).toBeEnabled());
+  await user.click(create);
+  expect(within(dialog).getByRole('alert')).toHaveTextContent(
+    'Choose the folder of the repository first.',
+  );
+  expect(within(dialog).getByLabelText('Repository folder (required)')).toHaveFocus();
   const jiraPick = within(dialog).getByRole('combobox', {
     name: 'App for Load Jira ticket',
   });
@@ -503,10 +508,13 @@ it('waits for a profile choice when no profile can do a kind of step', async () 
   const writer = await within(dialog).findByLabelText(/Writer · Translate/);
   expect(writer).toHaveValue('');
   const create = within(dialog).getByRole('button', { name: 'Create workflow' });
-  expect(create).toBeDisabled();
-  expect(create).toHaveAttribute('title', 'Choose an AI for: Writer');
+  expect(within(dialog).queryByRole('alert')).toBeNull();
+  await user.click(create);
+  const told = within(dialog).getByRole('alert');
+  expect(told).toHaveTextContent('Choose an AI first for: Writer.');
+  expect(writer).toHaveFocus();
   await user.selectOptions(writer, 'Reviewer (Claude Code)');
-  expect(create).toBeEnabled();
+  expect(told).not.toBeInTheDocument();
 });
 
 it('keeps the setup a new workflow still needs in view after the page changes', async () => {
@@ -652,6 +660,25 @@ it('offers shortcuts that need no AI and can turn an empty search result into a 
     view: 'workflows',
     pendingIntent: { kind: 'generate', goal: 'prepare a store opening speech' },
   });
+  useAppStore.setState({ pendingIntent: null });
+});
+
+it('leaves the search where it is while somebody types, and offers the builder below', async () => {
+  const { user } = await templateSetup();
+  render(<TemplatesView />);
+  const search = screen.getByLabelText('Search templates');
+  const filters = search.closest('.template-filters')!;
+  const above = filters.previousElementSibling;
+  expect(screen.getByRole('region', { name: 'Build with AI' })).toBeInTheDocument();
+  await user.type(search, 'invoices folder');
+  expect(filters.previousElementSibling).toBe(above);
+  const found = screen.getByRole('heading', { name: 'A Table from New Documents' });
+  const offer = screen.getByRole('region', { name: 'Build with AI' });
+  expect(
+    found.compareDocumentPosition(offer) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  await user.click(within(offer).getByRole('button', { name: 'Build with AI' }));
+  expect(useAppStore.getState().pendingIntent).toMatchObject({ goal: 'invoices folder' });
   useAppStore.setState({ pendingIntent: null });
 });
 
@@ -838,7 +865,8 @@ it('lets people choose manually when the saved role defaults are unreadable', as
   const dialog = within(await open('Notes to a Follow-up Email'));
   await user.click(await dialog.findByRole('button', { name: 'Choose manually' }));
   const create = dialog.getByRole('button', { name: 'Create workflow' });
-  expect(create).toBeDisabled();
+  await user.click(create);
+  expect(dialog.getByRole('alert')).toHaveTextContent('Choose an AI first for: Writer.');
   await user.selectOptions(dialog.getByLabelText(/Writer/), writer.id);
   await user.click(create);
   await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
@@ -858,8 +886,9 @@ it('refreshes a changed helper in place and requires an explicit new selection',
   });
   await user.click(create);
   expect(await dialog.findByText(/the AI changed for/i)).toBeVisible();
+  await user.click(create);
+  expect(dialog.getByLabelText(/Writer/)).toHaveFocus();
   expect(save).not.toHaveBeenCalled();
-  expect(create).toBeDisabled();
   await user.selectOptions(
     dialog.getByLabelText(/Writer/),
     'Revised writer (Claude Code)',
@@ -913,11 +942,17 @@ it('goes on with the form of the start, and only when the person wants it', asyn
   // The mail brings all its inputs, so nothing else is asked.
   expect(dialog.queryByText(/fill in|Each run asks for/)).toBeNull();
   const create = dialog.getByRole('button', { name: 'Create and set the start' });
-  expect(create).toBeDisabled();
   const helper = 'My Writer (Claude Code)';
   await user.selectOptions(await dialog.findByLabelText(/Analyst/), helper);
-  expect(create).toBeDisabled();
-  await user.type(dialog.getByLabelText('Folder for the files'), '/home/ana/Invoices');
+  // Without the folder it says so and goes there.
+  await user.click(create);
+  const told = dialog.getByRole('alert');
+  expect(told).toHaveTextContent('Choose the folder for the files first.');
+  const folder = dialog.getByLabelText('Folder for the files');
+  expect(folder).toHaveFocus();
+  expect(await backend.listWorkflows()).toHaveLength(1);
+  await user.type(folder, '/home/ana/Invoices');
+  expect(told).not.toBeInTheDocument();
   await user.click(create);
   await waitFor(() => expect(useAppStore.getState().view).toBe('automations'));
   const stored = (await backend.listWorkflows()).find(

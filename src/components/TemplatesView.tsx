@@ -6,7 +6,7 @@ import {
   profilePreset,
   roleLabel,
 } from '../lib/agents';
-import { getBackend } from '../lib/backend';
+import { getBackend, mayEdit } from '../lib/backend';
 import {
   checkedApp,
   changedReviewedHelpers,
@@ -21,6 +21,7 @@ import {
   type AnswerLanguage,
 } from '../lib/answer-language';
 import { BuildOffer, openBuilder } from './BuildWithAi';
+import { FormError, goToMissing } from './FormValidation';
 import { HelpMark } from './HelpMark';
 import { AnswerLanguageField } from './AnswerLanguage';
 import { StepAppPicker } from './StepAppPicker';
@@ -75,6 +76,7 @@ import { MCP_PRESETS, TICKET_TOOLS, type McpServerConfig } from '../lib/integrat
 import {
   domainLabel,
   matchesTemplateSearch,
+  nameMatches,
   TEMPLATE_DOMAINS,
   templateDomain,
   templateNeeds,
@@ -301,6 +303,24 @@ export function TemplatesView(): React.JSX.Element {
     useRoleMap === undefined
       ? []
       : roleSteps.filter(({ role }) => !eligible.some((p) => p.id === useRoleMap[role]));
+  // What still has to be chosen, in the order of the window.
+  const missing =
+    useTarget === null
+      ? null
+      : sourceMissing(useTarget.source)
+        ? 'Choose a connection first.'
+        : folderMissing
+          ? needsRepository
+            ? 'Choose the folder of the repository first.'
+            : start?.by === 'event' && start.kind === 'folderChanged'
+              ? 'Choose the folder to watch first.'
+              : 'Choose the folder for the files first.'
+          : unassignedRoles.length > 0
+            ? `Choose an AI first for: ${unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')}.`
+            : null;
+  // Said at the first try, and until it is there.
+  const [triedToCreate, setTriedToCreate] = useState(false);
+  const setupBody = useRef<HTMLDivElement>(null);
 
   // A separate choice per unbound step. Instantiation refreshes node IDs
   // but preserves order. Check step type and tool again before binding.
@@ -406,6 +426,7 @@ export function TemplatesView(): React.JSX.Element {
     setCheckMessage(null);
     setCreationError(null);
     setProfileError(null);
+    setTriedToCreate(false);
     setByItself(true);
     setSendTo('inbox');
     setLanguage(AUTOMATIC);
@@ -451,6 +472,11 @@ export function TemplatesView(): React.JSX.Element {
 
   const instantiate = (): void => {
     if (!useTarget || creating || recheckingSelection || useRoleMap === undefined) return;
+    if (missing !== null) {
+      setTriedToCreate(true);
+      goToMissing(setupBody.current);
+      return;
+    }
     const { template, builtin, repoDir, source } = useTarget;
     const backend = getBackend();
     setCreating(true);
@@ -823,7 +849,6 @@ export function TemplatesView(): React.JSX.Element {
             }}
           />
         )}
-        {query.trim() === '' && <BuildOffer />}
         <div className="template-filters">
           <label className="sr-only" htmlFor="template-search">
             Search templates
@@ -862,24 +887,35 @@ export function TemplatesView(): React.JSX.Element {
             })}
           </div>
         </div>
-        <div className="template-ideas">
-          <p className="field-hint">
-            These are starting points. Build your own workflow for any field.
-          </p>
-          <div className="step-row">
-            <TryExampleButton />
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                useAppStore.getState().setPendingIntent({ kind: 'new' });
-                setView('workflows');
-              }}
-            >
-              <Icon name="plus" size={14} /> Start from scratch
-            </button>
+        {query.trim() === '' && (
+          <div className="template-ideas">
+            <p className="field-hint">
+              These are starting points. Build your own workflow for any field.
+            </p>
+            <div className="step-row">
+              {mayEdit() && (
+                <button
+                  type="button"
+                  className="btn btn-build"
+                  onClick={() => openBuilder()}
+                >
+                  <Icon name="sparkle" size={15} /> Build with AI
+                </button>
+              )}
+              <TryExampleButton />
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  useAppStore.getState().setPendingIntent({ kind: 'new' });
+                  setView('workflows');
+                }}
+              >
+                <Icon name="plus" size={14} /> Start from scratch
+              </button>
+            </div>
           </div>
-        </div>
+        )}
         {domain === 'all' && query.trim() === '' && (
           <div className="template-quick" role="group" aria-label="Quick start">
             {(
@@ -916,9 +952,10 @@ export function TemplatesView(): React.JSX.Element {
           const shown = (t: WorkflowTemplate): boolean =>
             (domain === 'all' || templateDomain(t.category) === domain) &&
             matchesTemplateSearch(t, query);
+          const inName = (t: WorkflowTemplate): number => (nameMatches(t, query) ? 0 : 1);
           const builtins = builtinTemplates
             .filter(shown)
-            .sort((a, b) => order(a) - order(b));
+            .sort((a, b) => inName(a) - inName(b) || order(a) - order(b));
           const mine = userTemplates.filter(shown);
           const grouped = domain === 'all' && query.trim() === '';
           if (builtinTemplates.length === 0 && userTemplates.length === 0)
@@ -997,9 +1034,7 @@ export function TemplatesView(): React.JSX.Element {
                 </p>
               )}
               <div className="tool-grid">{mine.map((t) => renderCard(t, false))}</div>
-              {query.trim() !== '' && builtins.length + mine.length > 0 && (
-                <BuildOffer goal={query.trim()} />
-              )}
+              {builtins.length + mine.length > 0 && <BuildOffer goal={query.trim()} />}
             </>
           );
         })()}
@@ -1024,7 +1059,7 @@ export function TemplatesView(): React.JSX.Element {
           >
             Use “{nameOf(useTarget.template, useTarget.builtin)}”
           </h3>
-          <div className="modal-body">
+          <div className="modal-body" ref={setupBody}>
             <fieldset disabled={creating}>
               <p className="field-hint">{useTarget.template.description}</p>
               <TemplateSourceField
@@ -1086,6 +1121,7 @@ export function TemplatesView(): React.JSX.Element {
                   }
                   value={useTarget.repoDir}
                   example="folder"
+                  required
                   onChange={(repoDir) => {
                     setUseTarget({ ...useTarget, repoDir });
                   }}
@@ -1098,6 +1134,7 @@ export function TemplatesView(): React.JSX.Element {
                     label="Repository folder (required)"
                     value={useTarget.repoDir}
                     example="project"
+                    required
                     onChange={(repoDir) => {
                       setUseTarget({ ...useTarget, repoDir });
                     }}
@@ -1305,6 +1342,7 @@ export function TemplatesView(): React.JSX.Element {
                             className="input"
                             value={selected?.id ?? ''}
                             disabled={creating}
+                            aria-required
                             onChange={(e) => {
                               setCreationError(null);
                               setUseRoleMap({ ...useRoleMap, [role]: e.target.value });
@@ -1409,16 +1447,10 @@ export function TemplatesView(): React.JSX.Element {
                   </Notice>
                 </div>
               )}
-              {unassignedRoles.length > 0 && eligible.length > 0 && (
-                <p className="field-hint" role="status">
-                  Choose an AI for{' '}
-                  {unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')} to
-                  continue.
-                </p>
-              )}
             </fieldset>
           </div>
           <div className="modal-footer">
+            <FormError error={triedToCreate ? missing : null} />
             <button className="btn btn-ghost" disabled={creating} onClick={closeUse}>
               Cancel
             </button>
@@ -1438,21 +1470,12 @@ export function TemplatesView(): React.JSX.Element {
                 creating ||
                 allowing ||
                 recheckingSelection ||
-                folderMissing ||
-                sourceMissing(useTarget.source) ||
-                unassignedRoles.length > 0 ||
                 (useRoleMap === undefined && roleSteps.length > 0)
               }
               title={
-                folderMissing
-                  ? 'Choose the folder this workflow works in'
-                  : sourceMissing(useTarget.source)
-                    ? 'Choose a connection first'
-                    : unassignedRoles.length > 0
-                      ? `Choose an AI for: ${unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')}`
-                      : start === undefined
-                        ? 'Create the workflow and open it'
-                        : 'Create the workflow and set when it starts'
+                start === undefined
+                  ? 'Create the workflow and open it'
+                  : 'Create the workflow and set when it starts'
               }
               onClick={instantiate}
             >

@@ -153,9 +153,9 @@ export function WhatYouDo({
           />
         </div>
         {error !== null && <Notice variant="error">{error}</Notice>}
-        <FormError error={answer.error} />
       </div>
       <div className="modal-footer wizard-nav">
+        <FormError error={answer.error} />
         <button
           type="button"
           className="btn btn-primary"
