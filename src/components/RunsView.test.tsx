@@ -10,7 +10,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { __setMockBackendForTests, getBackend, type Backend } from '../lib/backend';
-import { createDefaultProfile } from '../lib/agents';
+import { createDefaultProfile, type AgentProfile } from '../lib/agents';
 import { doTask } from '../lib/do-once';
 import { setLanguage, setWordsForTests } from '../lib/language';
 import { setUiMode } from '../lib/ui-mode';
@@ -1183,6 +1183,8 @@ it('shows refused tool calls and adds the suggested rules to the profile', async
 async function reportOf(
   stdout: string,
   execution?: StoredRun['execution'],
+  /** Its AI, when the page has to know it. */
+  ai?: AgentProfile,
 ): Promise<HTMLElement> {
   const backend = __setMockBackendForTests();
   const run: StoredRun = {
@@ -1212,7 +1214,13 @@ async function reportOf(
     name: 'Trip',
     nodes: [
       { id: 'start', type: 'start', label: 'Start', ...place },
-      { id: 'plan', type: 'agent', label: 'Plan the trip', ...place },
+      {
+        id: 'plan',
+        type: 'agent',
+        label: 'Plan the trip',
+        ...place,
+        config: { ...(ai !== undefined && { agentProfileId: ai.id }) },
+      },
       { id: 'end', type: 'end', label: 'End', ...place },
     ],
     edges: [
@@ -1225,7 +1233,7 @@ async function reportOf(
     activeRunId: run.id,
     runResults: { [run.id]: results },
     workflows: [],
-    profiles: [],
+    profiles: ai === undefined ? [] : [ai],
   });
   render(<RunsView />);
   return screen.findByRole('region', { name: 'Run report' });
@@ -1272,13 +1280,57 @@ it('shows a message in a quote without its signs when the reply has nothing else
   expect(report).not.toHaveTextContent('>');
 });
 
-it('never cuts the answer of a task that was done once, also when it is long', async () => {
-  const report = await reportOf(
-    `${LONG_NOTES}\n## Result\nThe garden hotel is the best one.`,
-    { options: {}, file: { name: 'Hotels', path: '' } },
+/** A task from Home. Earlier versions asked it for a short result at the end. */
+const ONCE = { options: {}, file: { name: 'Hotels', path: '' } };
+
+it('shows the short result of an earlier long answer, and never cuts a new one', async () => {
+  const reply = `${LONG_NOTES}\n## Result\nThe garden hotel is the best one.`;
+  const before = await reportOf(reply, ONCE);
+  await waitFor(() =>
+    expect(before).toHaveTextContent('The garden hotel is the best one.'),
   );
-  await waitFor(() => expect(report).toHaveTextContent('Long research notes'));
-  expect(report).toHaveTextContent('The garden hotel is the best one.');
+  expect(before).not.toHaveTextContent('Long research notes');
+  cleanup();
+  const now = await reportOf(reply, { ...ONCE, wholeAnswer: true });
+  await waitFor(() => expect(now).toHaveTextContent('Long research notes'));
+  expect(now).toHaveTextContent('The garden hotel is the best one.');
+});
+
+it('shows a short answer that is data as it is, without a click', async () => {
+  const answer = '{"answer":42,"why":"<b>sum</b>"}';
+  const report = await reportOf(answer, { ...ONCE, wholeAnswer: true });
+  expect(await within(report).findByText(answer)).toBeVisible();
+  expect(report).toHaveTextContent('Last text output, from step 1');
+  expect(report.querySelector('b')).toBeNull();
+  cleanup();
+  const many = JSON.stringify(Array.from({ length: 900 }, (_, index) => index));
+  const long = await reportOf(many, { ...ONCE, wholeAnswer: true });
+  await waitFor(() =>
+    expect(long).toHaveTextContent('The full report has the output from step 1'),
+  );
+  expect(long).not.toHaveTextContent('[0,1,2');
+  cleanup();
+  // The data of a workflow is for its next step.
+  const workflow = await reportOf(answer);
+  await waitFor(() => expect(workflow).toHaveTextContent('The full report has'));
+  expect(workflow).not.toHaveTextContent('42');
+});
+
+it('links an address that is all of a short result', async () => {
+  const report = await reportOf(`${LONG_NOTES}\n## Result\nhttps://example.com/plan`);
+  const link = await within(report).findByRole('link', {
+    name: 'https://example.com/plan',
+  });
+  expect(link).toHaveAttribute('href', 'https://example.com/plan');
+  expect(report).not.toHaveTextContent('Long research notes');
+});
+
+it('makes no link of a plain address with a hidden password', async () => {
+  const report = await reportOf(
+    'Saved at https://account.test:<password>@service.test/file and https://example.com.',
+  );
+  const links = await within(report).findAllByRole('link', { name: /^http/ });
+  expect(links.map((link) => link.textContent)).toEqual(['https://example.com']);
 });
 
 it('does a task from Home again below its answer, and opens the new answer', async () => {
@@ -1320,9 +1372,25 @@ it('does a task from Home again below its answer, and opens the new answer', asy
   expect((await backend.listRuns()).map((run) => run.id)).toEqual([second, first]);
 });
 
-it('offers no change below the answer of a saved workflow', async () => {
-  await reportOf(WELCOME_REPLY);
-  expect(screen.queryByLabelText('What should be different?')).toBeNull();
+it('offers a change only below a task that is no workflow in the list', async () => {
+  const ai = { ...createDefaultProfile('claude'), name: 'My Claude' };
+  const field = (): HTMLElement | null =>
+    screen.queryByLabelText('What should be different?');
+  await reportOf(WELCOME_REPLY, ONCE, ai);
+  await waitFor(() => expect(field()).toBeVisible());
+  const definition = await getBackend().getRunWorkflow('result-run');
+  if (!definition) throw new Error('fixture');
+  // Kept meanwhile: it is changed as a workflow.
+  const at = '2026-12-01T09:06:00.000Z';
+  const { id, name } = definition;
+  const kept = { id, name, definition, createdAt: at, updatedAt: at };
+  act(() => useAppStore.setState({ workflows: [kept] }));
+  expect(field()).toBeNull();
+  cleanup();
+  // The run of a workflow that was deleted, with the same step and the same AI.
+  const report = await reportOf(WELCOME_REPLY, undefined, ai);
+  await waitFor(() => expect(report).toHaveTextContent('Welcome to the team!'));
+  expect(field()).toBeNull();
 });
 
 it.each([

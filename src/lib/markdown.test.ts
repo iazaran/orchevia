@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WELCOME_REPLY } from '../test/welcome-reply';
-import { isMarkdown, plainAddress, renderMarkdown } from './markdown';
+import { addressPieces, isMarkdown, renderMarkdown } from './markdown';
 
 describe('markdown renderer', () => {
   it('detects formatted text and ignores plain logs', () => {
@@ -216,7 +216,7 @@ describe('plain web addresses', () => {
     expect(renderMarkdown(`See <${pull}>.`)).toBe(`<p>See ${linkTo(pull)}.</p>`);
     const wiki = 'https://en.wikipedia.org/wiki/Rust_(film)';
     expect(renderMarkdown(`(see ${wiki})`)).toBe(`<p>(see ${linkTo(wiki)})</p>`);
-    expect(plainAddress(`${wiki}).`)).toBe(wiki);
+    expect(addressPieces(`see ${wiki}).`)).toEqual(['see ', wiki, ').']);
   });
 
   it('is one link, also with the address as its text', () => {
@@ -243,12 +243,40 @@ describe('plain web addresses', () => {
     expect(renderMarkdown('**x** https://example.com/<img src=x>')).not.toContain('<img');
   });
 
+  it('makes no link to another host of an address with a hidden password', () => {
+    for (const address of [
+      'https://account.test:****@service.test/file',
+      'https://account.test:***@service.test/file',
+      'https://account.test:a**b@service.test',
+      'https://account.test:<password>@service.test/file',
+      'https://account.test:"secret"@service.test/file',
+      'https:///account.test:****@service.test/file',
+    ]) {
+      expect(addressPieces(`See ${address} now`), address).toHaveLength(1);
+      for (const text of [address, `**${address}**`, `<${address}>`, `| ${address} |`])
+        expect(renderMarkdown(`**x** ${text}`), text).not.toContain('<a');
+    }
+    expect(renderMarkdown('See https://account.test:`secret`@service.test')).toBe(
+      '<p>See https://account.test:<code>secret</code>@service.test</p>',
+    );
+    // The sign can also stand behind the host, and in the next word.
+    for (const url of [
+      'https://example.com/@me',
+      'https://example.com/?to=me@example.org',
+    ])
+      expect(renderMarkdown(`**${url}**, me@example.org`)).toContain(linkTo(url));
+    expect(addressPieces('"https://example.com","me@example.org"')[1]).toBe(
+      'https://example.com',
+    );
+  });
+
   it('leaves a log with addresses a log, and reads very long lines at once', () => {
     expect(isMarkdown(`GET ${pull} 200\nGET ${pull}/files 200`)).toBe(false);
     for (const line of [
       'https://'.repeat(50_000),
       `https://example.com/${')'.repeat(200_000)}`,
       '<https://a'.repeat(40_000),
+      `https://${'a:<b>'.repeat(40_000)}`,
       `${pull} `.repeat(5_000),
       ' *a'.repeat(60_000),
       '`a` '.repeat(50_000),

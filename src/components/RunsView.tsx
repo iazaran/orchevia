@@ -42,7 +42,7 @@ import {
 } from 'react';
 import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
 import type { FindingState, GroupedFinding } from '../lib/scheduler';
-import { isMarkdown, plainAddress } from '../lib/markdown';
+import { isMarkdown, addressPieces } from '../lib/markdown';
 import { formatTime } from '../lib/time';
 import {
   agentContextDetails,
@@ -71,6 +71,7 @@ import {
   runProgress,
   runReport,
   sharedReportText,
+  SHORT_TEXT,
   shortResult,
   stepCounts,
   looksAgain,
@@ -499,22 +500,17 @@ function StepSummaryView({
 /** Keep terminal output exact. Only link plain web addresses, with the
  * same confirmation as the Markdown viewer. Never infer success from a URL. */
 function ReportText({ text }: { text: string }): React.JSX.Element {
-  const pieces = text.split(/(https?:\/\/[^\s<>"\x60]+)/gi);
   return (
     <span className="report-prose" onClick={openClickedLink}>
-      {pieces.map((part, index) => {
-        if (index % 2 === 0) return part;
-        const url = plainAddress(part);
-        if (url === null) return part;
-        return (
-          <span key={index}>
-            <a href={url} rel="noopener noreferrer">
-              {url}
-            </a>
-            {part.slice(url.length)}
-          </span>
-        );
-      })}
+      {addressPieces(text).map((piece, index) =>
+        index % 2 === 0 ? (
+          piece
+        ) : (
+          <a key={index} href={piece} rel="noopener noreferrer">
+            {piece}
+          </a>
+        ),
+      )}
     </span>
   );
 }
@@ -2081,11 +2077,12 @@ export function RunsView(): React.JSX.Element {
                   // Only a step that was asked for a short result (v0.6.0)
                   // shows one; any other reply may use the heading itself.
                   // One run of another workflow gives back such a reply. A
-                  // task that is done once is not asked: its reply is the answer.
+                  // task that is done once is not asked any more: its reply is
+                  // the answer. Earlier versions asked it too.
                   const brief =
                     report !== undefined &&
                     runWorkflow !== null &&
-                    !isOnce(activeRun) &&
+                    activeRun.execution?.wholeAnswer !== true &&
                     (resultStepIds(runWorkflow).has(report.nodeId) ||
                       runWorkflow.nodes.some(
                         (n) =>
@@ -2103,6 +2100,13 @@ export function RunsView(): React.JSX.Element {
                   const fullText = reportMarkdown(full);
                   const own = full.parts.filter((part) => part.own);
                   const [printed] = full.parts.filter((part) => !part.own);
+                  // Data is no text to read, so it is only in the full report. But
+                  // when somebody asked for it, a short one is the answer.
+                  const shown =
+                    full.place !== 'only' ||
+                    (isOnce(activeRun) &&
+                      printed !== undefined &&
+                      printed.text.trim().length <= SHORT_TEXT);
                   // A link holds the recorded output of the step alone.
                   const shared =
                     report === undefined || report.stdout.trim() === ''
@@ -2169,19 +2173,19 @@ export function RunsView(): React.JSX.Element {
                         ))}
                         {outcomes && report !== undefined && (
                           <p className="field-hint">
-                            {full.place === 'only'
-                              ? 'The full report has the output '
-                              : 'Last text output, '}
+                            {shown
+                              ? 'Last text output, '
+                              : 'The full report has the output '}
                             {reportSource}
                           </p>
                         )}
                         {printed !== undefined &&
-                          full.place !== 'only' &&
+                          shown &&
                           (brief !== null ? (
                             // The short result the step ended with (v0.6.0);
                             // the full reply opens below.
                             <div className="report-preview report-result">
-                              <MarkdownText text={reportPreview(brief)} />
+                              <ReportBody text={reportPreview(brief)} />
                             </div>
                           ) : (
                             <div className="report-preview">

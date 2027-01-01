@@ -269,6 +269,7 @@ rejected. Condition and approval steps never supply the report themselves.
 
 When a run succeeds but its last working step printed nothing, or only a test log, PASS
 or FAIL, or data such as JSON, the report is a table with the last result of each step.
+Below it stands a short answer to a task that was done once, also when it is data.
 It comes from the recorded results: no AI writes or checks it. Text from an earlier step
 stays below the table, because it cannot confirm what the final step did. **Open full
 report**, **Copy** and **Save as .md…** give the same: the table and the full text. After
@@ -1384,12 +1385,14 @@ up to 1,500 characters above its last `## Result` (or `# Result`, `### Result`)
 heading outside code blocks. So a message or an answer that you asked for is
 there without a click. With a longer text above the heading, the Report shows
 only the short result under it, and **Open full report** has the whole reply. A
-reply without the heading, and the reply of a task that was done once, are always
-shown as they are. Text that an AI puts in a quote, such as a mail to copy, has a
+reply without the heading is always shown as it is, and so is the reply of a task
+that was done once. Before version 1.5.0 such a task was asked for a short result
+too, so its run in the history follows the same rule as the others. Text that an AI puts in a quote, such as a mail to copy, has a
 line at its side. A quote of one paragraph in a reply without any other formatting
 keeps its `>` signs, because logs have such lines too. Every web address can be
 clicked, also one without a text of its own, and Orchevia shows where it goes
-before it opens. An address with a password in it stays text. The engine
+before it opens. An address with a user name or a password in it stays text, also
+when the password is hidden, as in `https://me:****@example.com`. The engine
 (`result_step_ids`, `FINAL_RESULT_SECTION`) and the browser
 demo share one fixture, `src/test/final-result.json`.
 

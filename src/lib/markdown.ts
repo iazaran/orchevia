@@ -31,8 +31,15 @@ const isSafe = (url: string): boolean =>
   /^(https?:\/\/|mailto:|#)/i.test(url) &&
   !Array.from(url).some((ch) => ch.charCodeAt(0) <= 32 || ch.charCodeAt(0) === 127);
 
-/** An address that nobody made a link of. Two stars end it: they close bold text. */
-const PLAIN = /https?:\/\/(?:(?!\*\*)[^\s<>"\x60\p{Cc}])+/giu;
+/** An address that nobody made a link of. */
+const PLAIN = /https?:\/\/[^\s<>"\x60]+/gi;
+/** The same in formatted text, where two stars end it: they close bold text. */
+const PLAIN_IN_BOLD = /https?:\/\/(?:(?!\*\*)[^\s<>"\x60\p{Cc}])+/giu;
+/** An address with a user name or a password in front of its host. A mask such as
+ * `****` or `<password>` belongs to it, also where one of the two above ends: what is
+ * before the mask is another address, and nobody meant that one. */
+const WITH_LOGIN =
+  /https?:\/\/[\\/]*(?:[^\s\\/?#<>"\x60]|:(?:<[^\s<>]+>|"[^\s"]+"|\x60[^\s\x60]+\x60))*@/iy;
 const IN_ANGLES = /<(https?:\/\/[^\s<>"\x60\p{Cc}]+)>/giu;
 
 /** A whole address, without a user name or a password in it. */
@@ -50,7 +57,7 @@ function isPlain(url: string): boolean {
  * the quote or the bracket of the sentence around it. A bracket that the address
  * opens itself belongs to it. Null when it stays text.
  */
-export function plainAddress(found: string): string | null {
+function plainAddress(found: string): string | null {
   const count = (sign: string): number => found.split(sign).length - 1;
   const unopened = { ')': count(')') - count('('), ']': count(']') - count('[') };
   let end = found.length;
@@ -63,6 +70,20 @@ export function plainAddress(found: string): string | null {
   }
   const url = found.slice(0, end);
   return isPlain(url) ? url : null;
+}
+
+/** A text in pieces. Each second one is a plain address that can be a link. */
+export function addressPieces(text: string, plain: RegExp = PLAIN): string[] {
+  const pieces: string[] = [];
+  let from = 0;
+  for (const { 0: found, index } of text.matchAll(plain)) {
+    WITH_LOGIN.lastIndex = index;
+    const url = WITH_LOGIN.test(text) ? null : plainAddress(found);
+    if (url === null) continue;
+    pieces.push(text.slice(from, index), url);
+    from = index + url.length;
+  }
+  return [...pieces, text.slice(from)];
 }
 
 function renderInline(s: string): string {
@@ -80,7 +101,7 @@ function renderInline(s: string): string {
     );
   // Code comes first, so nothing in it becomes a link or emphasis. Then the
   // links, so an address keeps its stars. Bold text can go around both.
-  const text = s
+  const linked = s
     .replace(/`([^`\n]+)`/g, (_, code: string) =>
       keep(`<code>${escapeHtml(code)}</code>`),
     )
@@ -89,12 +110,11 @@ function renderInline(s: string): string {
     )
     .replace(IN_ANGLES, (all: string, url: string) =>
       isPlain(url) ? link(url, escapeHtml(url)) : all,
-    )
-    .replace(PLAIN, (found) => {
-      const url = plainAddress(found);
-      return url === null ? found : link(url, escapeHtml(url)) + found.slice(url.length);
-    });
-  return put(emphasis(text));
+    );
+  const text = addressPieces(linked, PLAIN_IN_BOLD).map((piece, at) =>
+    at % 2 === 0 ? piece : link(piece, escapeHtml(piece)),
+  );
+  return put(emphasis(text.join('')));
 }
 
 /** Split table cells, respecting escaped pipes and pipes in inline code. */
