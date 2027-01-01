@@ -18,7 +18,7 @@
     "build": "tsc --noEmit && vite build && node scripts/check-bundle.mjs",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:delivery": "node --test scripts/*.test.mjs",
+    "test:delivery": "node --test scripts/*.test.mjs receiver/*.test.mjs",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "lint": "eslint src --max-warnings 0",

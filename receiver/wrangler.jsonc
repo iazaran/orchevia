@@ -1,0 +1,15 @@
+{
+  // Only for people who deploy the receiver by hand (README.md). Orchevia itself
+  // sends the same settings from crates/core/src/receiver.rs.
+  "$schema": "https://developers.cloudflare.com/schemas/wrangler.json",
+  "name": "orchevia-receiver",
+  "main": "receiver.js",
+  "compatibility_date": "2026-12-01",
+  // The script goes up as it is, with its first line.
+  "no_bundle": true,
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "durable_objects": { "bindings": [{ "name": "BOX", "class_name": "Box" }] },
+  "exports": { "Box": { "type": "durable-object", "storage": "sqlite" } },
+}
