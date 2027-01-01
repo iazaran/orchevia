@@ -145,7 +145,7 @@ the profile, save it and use **Check setup**.
 | CLI                | Program        | Arguments before the prompt                 | Notes                                                                                |
 | ------------------ | -------------- | ------------------------------------------- | ------------------------------------------------------------------------------------ |
 | GitHub Copilot CLI | `copilot`      | `-s -p`                                     | Add `--allow-all-tools` to let it act without asking.                                |
-| Cursor CLI         | `cursor-agent` | `-p --output-format text`                   | Print mode can edit files. For a new install choose Grok Build, which it is joining. |
+| Cursor CLI         | `cursor-agent` | `-p --output-format text`                   | Print mode can edit files. Cursor is now Grok Build: take that one for new installs. |
 | Qwen Code          | `qwen`         | `-p`                                        | Add `--approval-mode yolo` to let it act without asking.                             |
 | Amp                | `amp`          | `-x`                                        | Execute mode.                                                                        |
 | Aider              | `aider`        | `--no-auto-commits --yes-always --message`  | Commits stay with the workflow.                                                      |

@@ -8447,7 +8447,7 @@
 "Runs qoder -p and prints the answer. Sign in with qoder login or export QODER_PERSONAL_ACCESS_TOKEN. Anything that would ask is refused: add --permission-mode accept_edits to let it edit files, or --yolo to allow everything.": {"in":["src/lib/cli-presets.json"],"as":["notes"]},
 "Runs qwen -p headlessly. Sign in or set a provider key in Qwen Code first. Add --approval-mode yolo to let it act without asking.": {"in":["src/lib/cli-presets.json"],"as":["notes"]},
 "Runs started by a step show their own AI attempts and cost.": {"in":["src/components/RunTimeline.tsx"],"as":["p"]},
-"Runs the Cursor agent in print mode, which can edit files. Sign in with cursor-agent login first (older versions: agent login). Cursor's CLI is becoming part of Grok Build: for a new install, choose Grok Build.": {"in":["src/lib/cli-presets.json"],"as":["notes"]},
+"Runs the older Cursor agent in print mode, which can edit files. Sign in with cursor-agent login first (older versions: agent login). Cursor is now Grok Build. What you installed keeps working. For a new install, choose Grok Build.": {"in":["src/lib/cli-presets.json"],"as":["notes"]},
 "Runs the {0} workflow and waits for it": {"in":["src/lib/step-summary.ts"],"as":["return"],"with":["op.workflow"]},
 "Runs vibe -p with your Mistral sign-in or key (run vibe once first). It may edit files; tool calls that need approval are refused unless you add --auto-approve before -p. Model works here.": {"in":["src/lib/cli-presets.json"],"as":["notes"]},
 "Runs xAI’s grok -p after you sign in (grok login). Add --always-approve before -p to let it use tools without asking. Model works here; grok models lists them.": {"in":["src/lib/cli-presets.json"],"as":["notes"]},
