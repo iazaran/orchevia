@@ -10,7 +10,7 @@ import { decimals, locale, shown } from '../lib/language';
 import { BudgetSection } from './BudgetSection';
 import { Notice, useNoticeMessage } from './Notice';
 import { FormError, useSubmitValidation } from './FormValidation';
-import { getBackend } from '../lib/backend';
+import { getBackend, mayEdit } from '../lib/backend';
 import { EditOnly } from './EditOnly';
 import { ADAPTER_KINDS } from '../lib/agents';
 import { errorMessage } from '../lib/errors';
@@ -139,6 +139,17 @@ const MAX_CHART_DAYS = 366;
 function isoDay(offsetDays: number): string {
   const date = new Date(Date.now() - offsetDays * 86_400_000);
   return date.toISOString().slice(0, 10);
+}
+
+type Period = 'month' | '7' | '30';
+
+/** The first and the last day of a period. The month is the one that Home shows. */
+function daysOf(period: Period): { from: string; to: string } {
+  const to = isoDay(0);
+  return {
+    from: period === 'month' ? `${to.slice(0, 7)}-01` : isoDay(Number(period) - 1),
+    to,
+  };
 }
 
 /** Thousands separators for counts; never invents precision. */
@@ -446,8 +457,9 @@ export function UsageView(): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
   const tools = useAppStore((s) => s.tools);
   const setView = useAppStore((s) => s.setView);
-  const [from, setFrom] = useState(() => isoDay(29));
-  const [to, setTo] = useState(() => isoDay(0));
+  const [from, setFrom] = useState(() => daysOf('month').from);
+  const [to, setTo] = useState(() => daysOf('month').to);
+  const [asPeriod, setAsPeriod] = useState<Period>('month');
   const [workflowId, setWorkflowId] = useState('');
   const [adapter, setAdapter] = useState('');
   // Keep an archived agent selected even when another filter leaves it with no rows.
@@ -643,6 +655,12 @@ export function UsageView(): React.JSX.Element {
   };
 
   const totals = summary.totals;
+  const apiValue = {
+    value:
+      totals.reportedUsdAttempts > 0 ? formatUsd(totals.reportedUsd) : shown('Unknown'),
+    title:
+      totals.reportedUsdAttempts > 0 ? formatUsdExact(totals.reportedUsd) : undefined,
+  };
   const cost = useMemo(
     () => estimatePlanCost(summary.providerDays, savedPlans, savedShare),
     [summary.providerDays, savedPlans, savedShare],
@@ -669,14 +687,19 @@ export function UsageView(): React.JSX.Element {
   // actual activity even when the selected range exceeds that chart limit.
   const dailyRows = chart.truncated ? summary.days : chart.days;
 
-  const applyPreset = (days: number): void => {
-    setFrom(isoDay(days - 1));
-    setTo(isoDay(0));
+  const applyPeriod = (next: Period): void => {
+    setAsPeriod(next);
+    setFrom(daysOf(next).from);
+    setTo(daysOf(next).to);
   };
+  // Two periods can have the same days, such as on the 7th: the chosen one counts.
+  const period = ([asPeriod, 'month', '7', '30'] as const).find((one) => {
+    const days = daysOf(one);
+    return days.from === from && days.to === to;
+  });
 
   const resetFilters = (): void => {
-    setFrom(isoDay(29));
-    setTo(isoDay(0));
+    applyPeriod('month');
     setWorkflowId('');
     setAdapter('');
     setSelectedProvider(null);
@@ -684,8 +707,7 @@ export function UsageView(): React.JSX.Element {
   };
 
   const filtersCustomized =
-    from !== isoDay(29) ||
-    to !== isoDay(0) ||
+    period !== 'month' ||
     workflowId !== '' ||
     adapter !== '' ||
     selectedProvider !== null ||
@@ -730,20 +752,15 @@ export function UsageView(): React.JSX.Element {
             <div className="usage-filter-actions">
               <Segmented
                 label="Date range"
-                value={
-                  from === isoDay(6) && to === isoDay(0)
-                    ? '7'
-                    : from === isoDay(29) && to === isoDay(0)
-                      ? '30'
-                      : 'custom'
-                }
+                value={period ?? 'custom'}
                 onChange={(next) => {
                   if (next === 'custom') {
                     setFiltersOpen(true);
                     setTimeout(() => document.getElementById('usage-from')?.focus());
-                  } else applyPreset(Number(next));
+                  } else applyPeriod(next);
                 }}
                 options={[
+                  { value: 'month', label: 'This month' },
                   { value: '7', label: 'Last 7 days' },
                   { value: '30', label: 'Last 30 days' },
                   { value: 'custom', label: 'Custom', title: 'Pick dates below' },
@@ -753,7 +770,7 @@ export function UsageView(): React.JSX.Element {
                 <button
                   className="btn btn-ghost"
                   onClick={resetFilters}
-                  title="Back to the last 30 days, without filters"
+                  title="Back to this month, without filters"
                 >
                   Clear filters
                 </button>
@@ -904,73 +921,57 @@ export function UsageView(): React.JSX.Element {
             <section aria-labelledby="usage-overview-title" className="usage-overview">
               <div className="usage-section-head">
                 <h2 id="usage-overview-title">Overview</h2>
-                <span className="field-hint">Days are counted in UTC</span>
               </div>
               <div className="usage-cards usage-key-metrics">
-                <UsageMetric
-                  label="Estimated cost"
-                  featured
-                  title={
-                    cost.totalUsd === null ? undefined : formatUsdExact(cost.totalUsd)
-                  }
-                  value={
-                    <>
-                      {cost.totalUsd !== null
-                        ? formatUsd(cost.totalUsd)
-                        : !plansEntered
-                          ? 'Not set'
+                {/* One amount: the cost on the plans, or else what the AIs say. */}
+                {plansEntered ? (
+                  <UsageMetric
+                    label="Estimated cost"
+                    featured
+                    title={
+                      cost.totalUsd === null ? undefined : formatUsdExact(cost.totalUsd)
+                    }
+                    value={
+                      <>
+                        {cost.totalUsd !== null
+                          ? formatUsd(cost.totalUsd)
                           : cost.lines.length === 0
                             ? '—'
                             : 'Unknown'}
-                      {cost.totalUsd !== null && !cost.complete && (
-                        <span className="coverage-flag"> partial</span>
-                      )}
-                    </>
-                  }
-                  detail={
-                    !plansEntered ? (
-                      <button
-                        type="button"
-                        className="btn btn-inline"
-                        onClick={openPlans}
-                      >
-                        Enter your plans to see it
-                      </button>
-                    ) : cost.lines.length === 0 ? (
-                      'No AI worked on these days'
-                    ) : cost.complete ? (
-                      'On your plans, for the days they were used'
-                    ) : (
-                      planCostGap(cost)
-                    )
-                  }
-                />
-                <UsageMetric
-                  label="API value"
-                  title={
-                    totals.reportedUsdAttempts > 0
-                      ? formatUsdExact(totals.reportedUsd)
-                      : undefined
-                  }
-                  value={
-                    totals.reportedUsdAttempts > 0
-                      ? formatUsd(totals.reportedUsd)
-                      : shown('Unknown')
-                  }
-                  detail={
-                    <>
-                      Told by the AIs · {formatCount(totals.reportedUsdAttempts)}/
-                      {formatCount(totals.agentAttempts)} reports
-                      {cost.complete &&
-                        cost.totalUsd !== null &&
-                        cost.totalUsd > 0 &&
-                        totals.reportedUsdAttempts > 0 &&
-                        totals.reportedUsdAttempts === totals.agentAttempts && (
-                          <> · {valueMultiple(totals.reportedUsd, cost.totalUsd)}</>
+                        {cost.totalUsd !== null && !cost.complete && (
+                          <span className="coverage-flag"> partial</span>
                         )}
-                    </>
-                  }
-                />
+                      </>
+                    }
+                    detail={
+                      cost.lines.length === 0
+                        ? 'No AI worked on these days'
+                        : cost.complete
+                          ? 'On your plans, for the days they were used'
+                          : planCostGap(cost)
+                    }
+                  />
+                ) : (
+                  <UsageMetric
+                    label="API value"
+                    featured
+                    {...apiValue}
+                    detail={
+                      <>
+                        What the AIs report. With a plan it is not your bill.
+                        {settingsLoaded && mayEdit() && (
+                          <button
+                            type="button"
+                            className="btn btn-primary usage-enter-plans"
+                            onClick={openPlans}
+                          >
+                            Enter your plans
+                          </button>
+                        )}
+                      </>
+                    }
+                  />
+                )}
                 <UsageMetric label="Workflow runs" value={formatCount(totals.runs)} />
                 <UsageMetric
                   label="AI attempts"
@@ -978,10 +979,38 @@ export function UsageView(): React.JSX.Element {
                   detail={`${formatCount(totals.failedAttempts)} failed · ${formatCount(totals.retriedAttempts)} tried again`}
                 />
               </div>
-              {(!simple ||
-                totals.coverage.toolCalls + totals.coverage.subagents > 0 ||
-                totals.reusedResults > 0) && (
+              <details className="field-hint usage-about" open={!simple}>
+                <summary>How this is counted</summary>
+                <p>
+                  Days are counted in UTC. Your time zone is {summary.timezone || 'UTC'}.
+                  The estimated cost spreads the fees of your plans over the days on which
+                  an AI worked. The API value is what the AI itself reports. Results that
+                  were used again and dry runs cost nothing. Missing dollar reports for{' '}
+                  {formatCount(totals.unknownUsdAttempts)}{' '}
+                  {totals.unknownUsdAttempts === 1 ? 'attempt' : 'attempts'}. Unknown
+                  provider or model for {formatCount(totals.unknownModelAttempts)}{' '}
+                  {totals.unknownModelAttempts === 1 ? 'attempt' : 'attempts'}.
+                </p>
                 <div className="usage-cards usage-activity-metrics">
+                  {plansEntered && (
+                    <UsageMetric
+                      label="API value"
+                      {...apiValue}
+                      detail={
+                        <>
+                          Told by the AIs · {formatCount(totals.reportedUsdAttempts)}/
+                          {formatCount(totals.agentAttempts)} reports
+                          {cost.complete &&
+                            cost.totalUsd !== null &&
+                            cost.totalUsd > 0 &&
+                            totals.reportedUsdAttempts > 0 &&
+                            totals.reportedUsdAttempts === totals.agentAttempts && (
+                              <> · {valueMultiple(totals.reportedUsd, cost.totalUsd)}</>
+                            )}
+                        </>
+                      }
+                    />
+                  )}
                   {[
                     {
                       label: 'Tools used',
@@ -1014,30 +1043,8 @@ export function UsageView(): React.JSX.Element {
                     detail={`${formatCount(totals.simulatedResults)} from dry runs · cost nothing`}
                   />
                 </div>
-              )}
-              <details className="field-hint usage-about">
-                <summary>How this is counted</summary>
-                <p>
-                  Your time zone is {summary.timezone || 'UTC'}. The estimated cost
-                  spreads the fees of your plans over the days on which an AI worked. The
-                  API value is what the AI itself reports. Results that were used again
-                  and dry runs cost nothing. Missing dollar reports for{' '}
-                  {formatCount(totals.unknownUsdAttempts)}{' '}
-                  {totals.unknownUsdAttempts === 1 ? 'attempt' : 'attempts'}. Unknown
-                  provider or model for {formatCount(totals.unknownModelAttempts)}{' '}
-                  {totals.unknownModelAttempts === 1 ? 'attempt' : 'attempts'}.
-                </p>
               </details>
             </section>
-            {!plansEntered && settingsLoaded && (
-              <Notice inline>
-                <button type="button" className="btn btn-inline" onClick={openPlans}>
-                  Enter your plans
-                </button>{' '}
-                to see what the work of your AIs cost. The API value is what they report
-                themselves.
-              </Notice>
-            )}
             {plansEntered && cost.lines.length > 0 && (
               <section aria-label="Cost by service">
                 <h2>Cost by service</h2>

@@ -5089,6 +5089,10 @@ body:has(.phone-nav) > .notice-stack {
     var(--bg-1)
   );
 }
+.usage-enter-plans {
+  display: flex;
+  margin-top: 10px;
+}
 .usage-activity-metrics {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   gap: 1px;
@@ -10289,6 +10293,12 @@ textarea.textarea,
   }
   .app-shell :is(.settings-view, .view) {
     padding: 12px;
+  }
+  /* Four periods do not fit in one row here. */
+  .usage-filter-actions > .segmented {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
   }
   .app-shell
     :is(

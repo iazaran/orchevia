@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { UsageView } from './UsageView';
 import { __setMockBackendForTests } from '../lib/backend';
 import { createDefaultProfile } from '../lib/agents';
+import { monthToDateFilter } from '../lib/dashboard';
 import { createEmptyWorkflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import {
@@ -256,12 +257,20 @@ it('asks for plans instead of passing API value off as the cost', async () => {
   vi.spyOn(backend, 'usageSummary').mockResolvedValue(plannedDaySummary());
   useAppStore.setState({ workflows: [] });
   render(<UsageView />);
-  const card = (await screen.findByText('Estimated cost')).closest('.usage-card');
-  expect(card).toHaveTextContent('Not set');
-  expect(card).toHaveTextContent('Enter your plans to see it');
-  expect(await screen.findByText(/is what they report themselves/)).toBeInTheDocument();
-  const value = screen.getByText('API value', { selector: '.usage-card-label' });
-  expect(value.closest('.usage-card')).toHaveTextContent('USD 62.88');
+  // One amount, under its own name, with the way to a cost.
+  const value = await screen.findByText('API value', { selector: '.usage-card-label' });
+  const card = value.closest('.usage-card');
+  expect(card).toHaveTextContent('USD 62.88');
+  expect(card).toHaveTextContent('With a plan it is not your bill.');
+  expect(
+    screen.queryByText('Estimated cost', { selector: '.usage-card-label' }),
+  ).toBeNull();
+  const scroll = vi.fn();
+  Object.assign(HTMLElement.prototype, { scrollIntoView: scroll });
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Enter your plans' }));
+  expect(screen.getByRole('region', { name: 'Your plans' })).toBeVisible();
+  await waitFor(() => expect(scroll).toHaveBeenCalled());
+  Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
 });
 
 it('shows a heavy day at its plan cost, beside the API value it bought', async () => {
@@ -611,18 +620,21 @@ it('applies date presets and resets every filter', async () => {
   vi.spyOn(backend, 'usageSummary').mockResolvedValue(emptyUsageSummary());
   render(<UsageView />);
   const user = userEvent.setup();
-  // The default range is the last 30 days, shown as the selected preset.
-  expect(screen.getByRole('radio', { name: 'Last 30 days' })).toBeChecked();
+  // It begins with the month, the same days as on Home.
+  expect(screen.getByRole('radio', { name: 'This month' })).toBeChecked();
+  const { from } = monthToDateFilter(Date.now());
+  expect(screen.getByLabelText('First day')).toHaveValue(from.slice(0, 10));
   await user.click(screen.getByRole('radio', { name: 'Last 7 days' }));
   const weekAgo = new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10);
   await waitFor(() => expect(screen.getByLabelText('First day')).toHaveValue(weekAgo));
   expect(screen.getByRole('radio', { name: 'Last 7 days' })).toBeChecked();
-  expect(screen.getByRole('radio', { name: 'Last 30 days' })).not.toBeChecked();
+  expect(screen.getByRole('radio', { name: 'This month' })).not.toBeChecked();
   await user.selectOptions(screen.getByLabelText('Service'), 'codex');
   await user.type(screen.getByLabelText('Model'), 'gpt-x');
   await user.click(screen.getByRole('button', { name: 'Clear filters' }));
   expect(screen.getByLabelText('Service')).toHaveValue('');
   expect(screen.getByLabelText('Model')).toHaveValue('');
+  expect(screen.getByRole('radio', { name: 'This month' })).toBeChecked();
 });
 
 it('keeps plan drafts and reports failure without claiming success', async () => {
