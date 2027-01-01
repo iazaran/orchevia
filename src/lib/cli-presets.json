@@ -16,7 +16,7 @@
     "alternatives": ["agent"],
     "extraArgs": ["-p", "--output-format", "text"],
     "install": "curl https://cursor.com/install -fsS | bash",
-    "notes": "Runs the Cursor agent in print mode, which can edit files. Sign in with cursor-agent login first (older versions: agent login). Cursor's CLI is becoming part of Grok Build: for a new install, choose Grok Build.",
+    "notes": "Runs the older Cursor agent in print mode, which can edit files. Sign in with cursor-agent login first (older versions: agent login). Cursor is now Grok Build. What you installed keeps working. For a new install, choose Grok Build.",
     "setup": "Run `cursor-agent login` (older versions: `agent login`) to sign in to Cursor. This tool can edit files."
   },
   {

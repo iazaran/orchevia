@@ -129,7 +129,8 @@
     {
       "name": "Dropbox",
       "words": "dropbox, drop box",
-      "kinds": "files"
+      "kinds": "files",
+      "setup": "dropbox"
     },
     {
       "name": "Box",
@@ -286,7 +287,8 @@
     {
       "name": "Qonto",
       "words": "qonto",
-      "kinds": "accounting"
+      "kinds": "accounting",
+      "setup": "qonto"
     },
     {
       "name": "Quipu",
@@ -301,12 +303,14 @@
     {
       "name": "PayPal",
       "words": "paypal, pay pal",
-      "kinds": "accounting, shop"
+      "kinds": "accounting, shop",
+      "setup": "paypal"
     },
     {
       "name": "Mollie",
       "words": "mollie",
-      "kinds": "accounting, shop"
+      "kinds": "accounting, shop",
+      "setup": "mollie"
     }
   ],
   "near": {

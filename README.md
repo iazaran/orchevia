@@ -210,7 +210,7 @@ model and permissions. **Find an AI to install** shows the others.
 <tr>
 <td width="50%" valign="top">
 
-**Connect your apps.** 25 business apps offer 94 ready actions without AI. 132 guided setups are for
+**Connect your apps.** 25 business apps offer 94 ready actions without AI. 144 guided setups are for
 the apps that your AI may use. Each one says how you sign in.
 
 <img src="./docs/images/mcp-setups.webp" alt="Add an app: business apps such as Odoo and Pennylane, and apps for an AI step such as Google Workspace and Slack, with how you sign in." />
@@ -334,7 +334,7 @@ or a passed test never merges or sends anything unless you add that step.
 
 ### And also
 
-- **132 ready-made MCP setups** for the apps your AI may use, such as Google Workspace, Microsoft 365,
+- **144 ready-made MCP setups** for the apps your AI may use, such as Google Workspace, Microsoft 365,
   Slack, Notion, Jira, GitHub, Canva and Airtable, thousands more from the public registry, and any
   [online service that describes itself](./docs/steps-without-ai.md#find-a-service-by-name).
 - **Questions and feedback.** An AI step can [ask you first](./docs/execution.md#questions-from-an-ai-step-v053),
