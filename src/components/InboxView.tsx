@@ -12,7 +12,7 @@ import { asWritten, entryWords, shown } from '../lib/language';
 import { mergeActiveRuns } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
 import { offersMessages } from '../lib/business-apps';
-import { chatName, serviceName, waitingChats } from '../lib/chats';
+import { chatName, serviceName, waitingChats, waitsForPerson } from '../lib/chats';
 import { isAboutChat, runsWaiting, saysItWaits } from '../lib/inbox';
 import { olderComputer } from '../lib/lookout';
 import { getBackend, mayEdit, mayRun } from '../lib/backend';
@@ -58,7 +58,7 @@ export function InboxView(): React.JSX.Element {
   );
   const talks = offersMessages() && (chats.length > 0 || readsMessages);
   const inChats = openChat !== null;
-  const mine = chats.filter(({ state, unread }) => state === 'person' && unread > 0);
+  const mine = chats.filter(waitsForPerson);
   const waiting = asking.size + (tables?.length ?? 0) + waitingChats(chats);
   const visible = notifications.filter(
     (n) =>
@@ -184,10 +184,13 @@ export function InboxView(): React.JSX.Element {
         <div className="topbar-actions">
           {!phone && (
             <>
-              <button className="btn" onClick={() => setShowRead(!showRead)}>
-                {readLabel}
-              </button>
-              {mayRun() && (
+              {/* They are about the notices, which are not on this tab. */}
+              {!inChats && (
+                <button className="btn" onClick={() => setShowRead(!showRead)}>
+                  {readLabel}
+                </button>
+              )}
+              {!inChats && mayRun() && (
                 <button
                   className="btn"
                   disabled={markingAll || unread === 0}
@@ -223,13 +226,17 @@ export function InboxView(): React.JSX.Element {
                     icon: 'file',
                     onSelect: () => openRecords(null),
                   },
-                  {
-                    id: 'read',
-                    label: readLabel,
-                    icon: 'eye',
-                    onSelect: () => setShowRead(!showRead),
-                  },
-                  ...(mayRun()
+                  ...(inChats
+                    ? []
+                    : [
+                        {
+                          id: 'read',
+                          label: readLabel,
+                          icon: 'eye' as const,
+                          onSelect: () => setShowRead(!showRead),
+                        },
+                      ]),
+                  ...(!inChats && mayRun()
                     ? [
                         {
                           id: 'all-read',

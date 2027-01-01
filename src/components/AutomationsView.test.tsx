@@ -793,7 +793,9 @@ it('labels watcher-supplied PR fields and leaves only user inputs editable', asy
   const user = userEvent.setup();
   render(<AutomationsView />);
   await user.click(screen.getByRole('button', { name: 'Edit' }));
-  expect(screen.getByText(/prNumber.*comes from what starts it/i)).toBeInTheDocument();
+  expect(screen.getByText(/^What starts it fills in/)).toHaveTextContent(
+    'repoDir, prNumber, prHeadSha.',
+  );
   expect(screen.queryByLabelText('prHeadSha (required)')).toBeNull();
   expect(screen.queryByLabelText('repoDir (required)')).toBeNull();
   await user.type(screen.getByLabelText('reviewer (required)'), 'Alice');

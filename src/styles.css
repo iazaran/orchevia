@@ -99,6 +99,11 @@
   box-sizing: border-box;
 }
 
+/* A class that sets its own display would show it again. */
+[hidden] {
+  display: none !important;
+}
+
 html,
 body,
 #root {

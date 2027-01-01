@@ -5415,7 +5415,7 @@
         "steps": [
           "Open the apps of Meta with the button below. Create an app and choose the use case for WhatsApp.",
           "Under WhatsApp and API Setup, copy the phone number ID and the WhatsApp Business Account ID.",
-          "In the business settings of Meta, open System users and add one with access to the app and to the WhatsApp account. Generate a token that does not end, with whatsapp_business_messaging and whatsapp_business_management.",
+          "In the business settings of Meta, open System users and add one with access to the app and to the WhatsApp account. Generate a token that never expires, with whatsapp_business_messaging and whatsapp_business_management.",
           "Under App settings and Basic, copy the app secret."
         ],
         "second": {

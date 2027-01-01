@@ -6,6 +6,7 @@ import {
   chatName,
   serviceName,
   takesFiles,
+  waitsForPerson,
   type Chat,
   type ChatFile,
   type ChatMessage,
@@ -33,7 +34,7 @@ function StatePill({ chat }: { chat: Chat }): React.JSX.Element | null {
   if (chat.runId !== undefined)
     return <span className="status-pill status-running">Being answered</span>;
   if (chat.state === 'person')
-    return chat.unread > 0 ? (
+    return waitsForPerson(chat) ? (
       <span className="status-pill status-paused">Waits for you</span>
     ) : (
       <span className="status-pill">You answer</span>
@@ -499,7 +500,7 @@ function OpenedConversation({
             );
           })}
         </ol>
-        <div ref={end} />
+        <div ref={end} className="chat-end" />
       </div>
       {chat.runId !== undefined && (
         <Notice inline variant={chat.waits ? 'warn' : 'info'}>

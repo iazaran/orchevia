@@ -1013,7 +1013,14 @@ export function WatcherEditor({
           />
         ) : message ? (
           <>
-            <ChatFields rule={form.chat} onChange={(chat) => set({ chat })} />
+            <ChatFields
+              rule={form.chat}
+              onChange={(chat) => set({ chat })}
+              onPreset={(chat) => {
+                setBegun((before) => ({ ...before, chat }));
+                set({ chat });
+              }}
+            />
             <TextField
               id="watch-words"
               label="Only with one of these words (optional)"

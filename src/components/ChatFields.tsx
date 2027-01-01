@@ -169,9 +169,12 @@ export function ConnectService({
 export function ChatFields({
   rule,
   onChange,
+  onPreset = onChange,
 }: {
   rule: Watcher['chat'];
   onChange: (rule: ChatRule) => void;
+  /** The form chose the connection, not the person. */
+  onPreset?: (rule: ChatRule) => void;
 }): React.JSX.Element {
   const id = useId();
   const { connections, reload } = useAppConnections();
@@ -181,8 +184,12 @@ export function ChatFields({
     const app = businessApp(one.app);
     return app !== undefined && hasMessages(app);
   });
-  const take = (app: string, account: string): void =>
-    onChange({ app, account, from: usualFrom(app) });
+  const ruleFor = (app: string, account: string): ChatRule => ({
+    app,
+    account,
+    from: usualFrom(app),
+  });
+  const take = (app: string, account: string): void => onChange(ruleFor(app, account));
   // The one that the person came from, or the only one there is.
   const preset = useEffectEvent((): void => {
     if (rule !== undefined) return;
@@ -190,7 +197,7 @@ export function ChatFields({
       (one) => one.app === source?.app && one.name === source.account,
     );
     const found = from ?? (own.length === 1 ? own[0] : undefined);
-    if (found !== undefined) take(found.app, found.name);
+    if (found !== undefined) onPreset(ruleFor(found.app, found.name));
     useAppStore.getState().setMessageSource(null);
   });
   const ready = connections !== null;

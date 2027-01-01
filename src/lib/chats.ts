@@ -129,9 +129,12 @@ export function chatName(chat: Pick<Chat, 'app' | 'name' | 'title'>): string {
   return chat.title === '' ? chat.name : `${chat.name} · ${chat.title}`;
 }
 
-/** How many of them wait for the person. */
+/** The person has to answer. Having looked at it is no answer: it stays until
+ * they wrote something or gave the conversation back. */
+export const waitsForPerson = (chat: Chat): boolean =>
+  chat.state === 'person' && (chat.unread > 0 || chat.lastWay !== 'out');
 export const waitingChats = (chats: readonly Chat[]): number =>
-  chats.filter((chat) => chat.unread > 0 && chat.state === 'person').length;
+  chats.filter(waitsForPerson).length;
 
 /** The link that adds a bot of Discord to a server, with the rights that the
  * actions need (`discord.rs`). Null when the connection does not know its id. */

@@ -201,7 +201,7 @@
 .chat-who h2:focus {
   outline: none;
 }
-.chat-back {
+.chat-head .chat-back {
   display: none;
 }
 .chat-reason {
@@ -329,8 +329,12 @@
     max-height: none;
     overflow: visible;
   }
-  .chat-back {
+  .chat-head .chat-back {
     display: inline-flex;
+  }
+  /* The newest message stays above the answer, which covers the end of the page. */
+  .chat-end {
+    scroll-margin-bottom: 270px;
   }
   .chat-answer {
     position: sticky;
