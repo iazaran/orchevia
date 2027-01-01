@@ -79,6 +79,7 @@ export async function devicesDecide({
   waiting,
   version,
   texts,
+  question,
   words,
 }) {
   const { phone, looker } = await pairPhones(me, devices);
@@ -100,7 +101,7 @@ export async function devicesDecide({
     }
     return until('the run on the phone', 90, async () => {
       const now = await hands.run();
-      return now?.id === runId && now.says.includes(RUN.waits);
+      return now?.id === runId && now.asks.includes(question);
     }).catch(async (error) => {
       await who.picture('B5 no run');
       const where = await who.run(() => location.href);

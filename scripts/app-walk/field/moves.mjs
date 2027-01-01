@@ -15,27 +15,30 @@ import {
 } from './words.mjs';
 
 /**
- * Read the run number in either view. Older pages may only show the state.
+ * Runs inside the page: the run that is open. The list beside it says the same words about
+ * others, so they are not read here. A question and its answers stand before the facts.
  */
-function shownRun(text, newest) {
-  const heads =
-    /(succeeded|failed|cancelled|waiting|running|queued)(?: live)? started (?:(?:(?!started ).)*?run id (run-\w+))?/gis;
-  const last = [...text.matchAll(heads)].at(-1);
-  if (!last) return null;
+function openRun() {
+  const plain = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
+  const open = [...document.querySelectorAll('.run-detail')].find((el) =>
+    el.checkVisibility({ visibilityProperty: true }),
+  );
+  const state = plain(open?.querySelector('.run-header .status-pill')?.innerText);
+  const facts = plain(open?.querySelector('.run-facts')?.innerText);
+  const [, id] = /run id (run-\w+)/i.exec(facts) ?? [];
+  if (!state || !id) return null;
+  const says = plain(open.innerText);
   return {
-    state: last[1].toLowerCase(),
-    id: last[2] ?? newest,
-    says: text.slice(last.index),
+    state: state.toLowerCase(),
+    id,
+    asks: says.slice(0, Math.max(says.indexOf(facts), 0)),
+    says,
   };
 }
 
 export function moves(me) {
   const known = new Set();
-  const run = async () => {
-    // A phone has its run in the address, and shows its number.
-    const [newest] = (await me.ask?.('list_runs', { limit: 1 })) ?? [];
-    return shownRun(await me.text(), newest?.id);
-  };
+  const run = () => me.run(openRun);
   const wait = async (what, seconds, check) =>
     until(what, seconds, async () => {
       const now = await run();
@@ -62,8 +65,10 @@ export function moves(me) {
     run,
     /** The run stops at this question. */
     waitsFor: (question) =>
-      wait(`the question “${question}”`, 120, (now) =>
-        now.says.includes(`${RUN.waits} ${question}`),
+      wait(
+        `the question “${question}”`,
+        120,
+        ({ state, asks }) => state === RUN.waiting && asks.includes(question),
       ),
     /**
      * A question that opens looks once at the destination by itself. What changes after

@@ -7,10 +7,10 @@ import { devicesDecide } from './b-devices.mjs';
 import {
   AIS,
   ASKS,
-  INBOX,
   NAMED,
   PAGES,
   RUN,
+  SENT,
   SETTINGS,
   STEPS,
   TEMPLATES,
@@ -194,9 +194,9 @@ export async function reviewCases({
     assert.ok(!rows.some(({ status }) => status === 'paused'), 'it asked once more');
     assert.deepEqual(await texts(), [...before, WORDS], 'there is a second comment');
     assert.equal(ais.posts().length, posts + 1, 'it posted again');
-    await me.press(PAGES.inbox);
-    await me.press(INBOX.sent);
-    await me.sees(INBOX.foundThere);
+    await me.press(PAGES.runs);
+    await me.press(SENT.open);
+    await me.sees(SENT.foundThere);
     await me.picture('B4 found there');
     return 'It says that it does not know. After a crash and a new start it looks at the destination, finds the comment and posts no second one.';
   });
@@ -254,6 +254,7 @@ export async function reviewCases({
         waiting,
         version,
         texts,
+        question: ASK,
         words: WORDS,
       });
     return notHere(

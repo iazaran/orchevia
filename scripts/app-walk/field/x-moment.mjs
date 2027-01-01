@@ -186,10 +186,12 @@ export async function momentCases({ me, test, prepare, folder, later }) {
       names.push(name);
       await comesInAPause(name);
       const begun = base.begins(name);
-      await me.press(FOLDER.tellAll);
-      await begun;
+      // The hand rests a moment after a press, and by then the whole run can be over.
+      const pressed = me.press(FOLDER.tellAll);
+      await Promise.race([begun, pressed.then(() => begun)]);
       await pause(wait);
       await me[how]();
+      await pressed.catch(() => {});
       await me.open();
       await me.sees(PAGES.home, 90);
     }
