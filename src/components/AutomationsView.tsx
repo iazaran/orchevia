@@ -80,7 +80,7 @@ function asksAboutPause(watcher: Watcher): boolean {
 /** What closing the window does, given background mode and the tray. */
 function backgroundHint(on: boolean, desktop: DesktopInfo | null): string {
   if (!on)
-    return 'Closing the window quits Orchevia, so schedules and watchers stop until you open it again.';
+    return 'Closing the window quits Orchevia, so automations stop until you open it again.';
   if (desktop?.trayAvailable === true)
     return 'Closing the window keeps Orchevia running in the tray. Use the tray icon to show or quit it.';
   if (desktop?.trayAvailable === false)
@@ -94,9 +94,9 @@ function loginHint(
   background: boolean,
   platform: string | undefined,
 ): string {
-  if (!on) return 'After a restart, schedules and watchers wait until you open Orchevia.';
+  if (!on) return 'After a restart, automations wait until you open Orchevia.';
   const starts = background
-    ? 'Orchevia starts without a window and continues your schedules and watchers.'
+    ? 'Orchevia starts without a window and continues your automations.'
     : 'Orchevia opens its window. Turn on the switch above to start without one.';
   // macOS has its own switch for each app, which wins and which no app can read.
   return platform === 'macos'
@@ -319,12 +319,12 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     }
     setMessage(
       !watcher.enabled
-        ? `Saved watcher '${watcher.name}'. It is off.`
+        ? `Saved automation '${watcher.name}'. It is off.`
         : watcher.kind === 'newMessage'
-          ? `Saved watcher '${watcher.name}'. The next message starts a run.`
+          ? `Saved automation '${watcher.name}'. The next message starts a run.`
           : recordsFirst(watcher.kind) && watcher.startWithNewest !== true
-            ? `Saved watcher '${watcher.name}'. It first records what is already there.`
-            : `Saved watcher '${watcher.name}'. The first check comes now.`,
+            ? `Saved automation '${watcher.name}'. It first records what is already there.`
+            : `Saved automation '${watcher.name}'. The first check comes now.`,
     );
     reload();
   };
@@ -400,8 +400,8 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     onResumed: (watcher, told) => {
       setMessage(
         told > 0
-          ? `Resumed watcher '${watcher.name}'. What came in the pause starts a run now.`
-          : `Resumed watcher '${watcher.name}'. What comes from now on starts a run.`,
+          ? `Resumed automation '${watcher.name}'. What came in the pause starts a run now.`
+          : `Resumed automation '${watcher.name}'. What comes from now on starts a run.`,
       );
       reload();
     },
@@ -440,9 +440,9 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
         setMessage(
           enabled
             ? recordsFirst(watcher.kind)
-              ? `Resumed watcher '${watcher.name}'. What changed while it was paused does not start a run.`
-              : `Resumed watcher '${watcher.name}'. It checks now.`
-            : `Paused watcher '${watcher.name}'. It won't check anything until you resume it.`,
+              ? `Resumed automation '${watcher.name}'. What changed while it was paused does not start a run.`
+              : `Resumed automation '${watcher.name}'. It checks now.`
+            : `Paused automation '${watcher.name}'. It won't check anything until you resume it.`,
         );
         reload();
       })
@@ -460,8 +460,8 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
       title: 'Quit Orchevia?',
       message:
         activeRuns > 0
-          ? `${activeRuns === 1 ? 'The run that is going on stops.' : `${String(activeRuns)} runs that are going on stop.`} Schedules and watchers pause until you open Orchevia again.`
-          : 'Schedules and watchers pause until you open Orchevia again.',
+          ? `${activeRuns === 1 ? 'The run that is going on stops.' : `${String(activeRuns)} runs that are going on stop.`} Automations pause until you open Orchevia again.`
+          : 'Automations pause until you open Orchevia again.',
       confirmLabel: 'Quit',
       danger: activeRuns > 0,
     }).then((ok) => {
@@ -633,8 +633,8 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
                     onChange={(on) => {
                       setWatcherEnabled(w, on);
                     }}
-                    label={`Run watcher '${w.name}'`}
-                    title={w.enabled ? 'Pause this watcher' : 'Resume this watcher'}
+                    label={`Run automation '${w.name}'`}
+                    title={w.enabled ? 'Pause this automation' : 'Resume this automation'}
                     onText="On"
                     offText="Paused"
                     busy={saving.has(w.id) || resuming === w.id}
@@ -643,12 +643,13 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
                   {mayEdit() && (
                     <CloseButton
                       variant="card"
-                      label={`Delete watcher '${w.name}'`}
-                      title={`Delete watcher '${w.name}'`}
+                      label={`Delete automation '${w.name}'`}
+                      title={`Delete automation '${w.name}'`}
                       onClose={() => {
                         void confirmDialog({
-                          title: `Delete watcher '${w.name}'?`,
-                          message: 'The workflow is kept; only this watcher is removed.',
+                          title: `Delete automation '${w.name}'?`,
+                          message:
+                            'The workflow is kept; only this automation is removed.',
                           confirmLabel: 'Delete',
                           danger: true,
                         }).then((ok) => {
@@ -864,9 +865,9 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
         )}
         {editingWatcher !== null && (
           <Modal
-            label="Watcher editor"
+            label="Automation editor"
             onClose={closeForm}
-            closeLabel="Close watcher editor"
+            closeLabel="Close automation editor"
             onBackdrop={closeForm}
           >
             <WatcherEditor

@@ -164,7 +164,7 @@ describe('upcomingAutomations', () => {
     lastCheckedAt: new Date(NOW - 60_000).toISOString(),
   };
 
-  it('lists enabled schedules and watchers, soonest first, with workflow names', () => {
+  it('lists enabled automations, soonest first, with workflow names', () => {
     const items = upcomingAutomations(
       [
         schedule('late', new Date(NOW + 5 * HOUR).toISOString()),

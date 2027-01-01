@@ -11,7 +11,7 @@ let backend: Backend;
 let user: UserEvent;
 
 const dialog = (): ReturnType<typeof within<typeof queries>> =>
-  within(screen.getByRole('dialog', { name: 'Watcher editor' }));
+  within(screen.getByRole('dialog', { name: 'Automation editor' }));
 
 /** A workflow with one AI step. */
 async function addWorkflow(name: string, prompt = 'Sum it up.'): Promise<StoredWorkflow> {
@@ -39,7 +39,7 @@ async function open(
 }
 
 const save = async (): Promise<Watcher | undefined> => {
-  const button = dialog().getByRole('button', { name: 'Save watcher' });
+  const button = dialog().getByRole('button', { name: 'Save automation' });
   await waitFor(() => expect(button).toBeEnabled());
   await user.click(button);
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -125,7 +125,7 @@ describe('starting when something happens', () => {
     expect(dialog().getByLabelText('Server for incoming mail')).toHaveValue('mail.hotel');
     expect(dialog().getByText(/no longer let programs sign in/)).toBeInTheDocument();
     expect(dialog().queryByLabelText('Password for programs')).toBeNull();
-    const button = dialog().getByRole('button', { name: 'Save watcher' });
+    const button = dialog().getByRole('button', { name: 'Save automation' });
     await waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
     expect(await dialog().findByRole('alert')).toHaveTextContent(/Outlook/);
@@ -257,7 +257,7 @@ describe('starting when something happens', () => {
     expect(dialog().getByLabelText('Look every')).toHaveDisplayValue('1 minute');
     expect(dialog().getByText(/only records what is already there/)).toBeInTheDocument();
     await user.type(dialog().getByLabelText('File names (optional)'), 'docs/*.pdf');
-    await user.click(dialog().getByRole('button', { name: 'Save watcher' }));
+    await user.click(dialog().getByRole('button', { name: 'Save automation' }));
     expect(dialog().getByText(/A folder to watch is required/)).toBeInTheDocument();
     await user.type(dialog().getByLabelText('Folder to watch'), '/home/ana/Downloads');
     expect(dialog().getByText(/without folders/)).toBeInTheDocument();
@@ -372,9 +372,9 @@ describe('starting when something happens', () => {
       .spyOn(backend, 'saveWatcher')
       .mockRejectedValueOnce(new Error('The disk is full.'));
     await waitFor(() =>
-      expect(dialog().getByRole('button', { name: 'Save watcher' })).toBeEnabled(),
+      expect(dialog().getByRole('button', { name: 'Save automation' })).toBeEnabled(),
     );
-    await user.click(dialog().getByRole('button', { name: 'Save watcher' }));
+    await user.click(dialog().getByRole('button', { name: 'Save automation' }));
     expect(await dialog().findByText('The disk is full.')).toBeVisible();
     const now = async (): Promise<unknown> =>
       (await backend.getWorkflow(workflow.id))?.definition;
@@ -412,7 +412,7 @@ describe('starting when something happens', () => {
       await user.type(folder, chosen);
       const defaults = { repoDir: '/third', branch: 'main' };
       await backend.saveWorkflow({ ...workflow.definition, defaults });
-      const button = dialog().getByRole('button', { name: 'Save watcher' });
+      const button = dialog().getByRole('button', { name: 'Save automation' });
       await waitFor(() => expect(button).toBeEnabled());
       await user.click(button);
       expect(
@@ -481,7 +481,7 @@ describe('starting when something happens', () => {
     await user.type(dialog().getByLabelText('list'), "'/home/ana/list.txt '");
     const enabled = dialog().queryByRole('checkbox', { name: /starts by itself/ });
     if (enabled) await user.click(enabled);
-    const button = dialog().getByRole('button', { name: 'Save watcher' });
+    const button = dialog().getByRole('button', { name: 'Save automation' });
     await waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
     expect(await dialog().findByRole('alert')).toHaveTextContent(
@@ -498,7 +498,7 @@ describe('starting when something happens', () => {
       dialog().getByLabelText('Address of the site or channel'),
       'blog.example.com',
     );
-    const button = dialog().getByRole('button', { name: 'Save watcher' });
+    const button = dialog().getByRole('button', { name: 'Save automation' });
     await waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
     expect(await dialog().findByRole('alert')).toHaveTextContent('The disk is full.');

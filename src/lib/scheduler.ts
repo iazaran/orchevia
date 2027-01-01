@@ -285,7 +285,7 @@ export function resolveAutomationInputs(
     else {
       const fromEvent = event[name];
       if (fromEvent === undefined)
-        throw new Error('Watcher scope changed during dispatch.');
+        throw new Error('Automation scope changed during dispatch.');
       if (
         'repoDir' in automation &&
         recordsFirst(automation.kind) &&
@@ -695,12 +695,12 @@ export function validateWatcher(watcher: Watcher): string[] {
   const folder = watcher.kind === 'folderChanged';
   const mail = watcher.kind === 'newMail';
   const github = isGithubKind(watcher.kind);
-  if (watcher.id.trim() === '') errors.push('Watcher id must not be empty.');
-  if (watcher.name.trim() === '') errors.push('Watcher name must not be empty.');
-  if (watcher.workflowId.trim() === '') errors.push('Watcher needs a workflow.');
+  if (watcher.id.trim() === '') errors.push('Automation id must not be empty.');
+  if (watcher.name.trim() === '') errors.push('Automation name must not be empty.');
+  if (watcher.workflowId.trim() === '') errors.push('Automation needs a workflow.');
   if (watcher.repoDir.trim() === '') {
-    if (folder) errors.push('Watcher needs a folder to watch.');
-    else if (github) errors.push('Watcher needs a repository directory.');
+    if (folder) errors.push('Automation needs a folder to watch.');
+    else if (github) errors.push('Automation needs a repository directory.');
   } else if ((folder || mail) && !isFullPath(watcher.repoDir))
     errors.push(
       folder
@@ -721,7 +721,7 @@ export function validateWatcher(watcher: Watcher): string[] {
     watcher.checkIntervalSecs > 2592000
   )
     errors.push(
-      `Watcher interval must be ${String(minWatcherInterval(watcher.kind))} s to 30 days${
+      `Automation interval must be ${String(minWatcherInterval(watcher.kind))} s to 30 days${
         github ? ' (be kind to the API)' : ''
       }.`,
     );
@@ -740,7 +740,7 @@ export function validateWatcher(watcher: Watcher): string[] {
     (watcher.kind === 'prUpdated' || watcher.kind === 'feedback') &&
     watcher.prNumber === undefined
   )
-    errors.push('PR-scoped watchers need a PR number.');
+    errors.push('Automations for one PR need a PR number.');
   if (isWebKind(watcher.kind)) {
     if ((watcher.address ?? '').trim() === '')
       errors.push('Enter the address of the site or page.');

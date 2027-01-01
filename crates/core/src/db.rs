@@ -4180,7 +4180,7 @@ impl SqliteDb {
         let errors = watcher.validate();
         if !errors.is_empty() {
             return Err(DbError::Io(format!(
-                "Invalid watcher: {}",
+                "Invalid automation: {}",
                 errors.join("; ")
             )));
         }

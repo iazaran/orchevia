@@ -278,7 +278,7 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       },
       {
         want: 'Start when something new comes',
-        how: 'Make a watcher for a mailbox, messages, a folder, a website or a feed. It starts your workflow for each new thing.',
+        how: 'Make an automation for a mailbox, messages, a folder, a website or a feed. It starts your workflow for each new thing.',
         point: 'automation-new',
       },
       {

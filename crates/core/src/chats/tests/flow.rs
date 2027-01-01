@@ -178,7 +178,7 @@ async fn what_came_before_or_too_long_ago_gets_no_answer() {
     settled(&bench).await;
     assert!(
         bench.started().is_empty(),
-        "it came before the watcher was turned on"
+        "it came before the automation was turned on"
     );
 
     // Turned off for a while: what came meanwhile is the past too.

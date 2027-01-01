@@ -741,9 +741,9 @@ export function formProblems(
   hasWorkflows: boolean,
   way: MailWay,
 ): string[] {
-  if (form.name.trim() === '') return ['Watcher name must not be empty.'];
+  if (form.name.trim() === '') return ['Automation name must not be empty.'];
   if (!hasWorkflows || form.workflowId.trim() === '')
-    return ['Pick the workflow this watcher runs.'];
+    return ['Pick the workflow this automation runs.'];
   if (
     form.repoDir.trim() === '' &&
     (isGithubKind(form.kind) || form.kind === 'folderChanged')
@@ -985,7 +985,7 @@ export function WatcherEditor({
   return (
     <>
       <h3 className="modal-title" ref={title} tabIndex={-1}>
-        {isNew ? 'New watcher' : 'Watcher'}
+        {isNew ? 'New automation' : 'Automation'}
       </h3>
       <div className="modal-body">
         <div className="watch-when">
@@ -1197,7 +1197,7 @@ export function WatcherEditor({
             validation.attempt(save, e.currentTarget.closest('.modal-card'))
           }
         >
-          {saving ? 'Saving…' : 'Save watcher'}
+          {saving ? 'Saving…' : 'Save automation'}
         </button>
       </div>
     </>

@@ -566,7 +566,7 @@ function startProblems(
     if (empty && (input.required !== true || by.kind === 'person')) continue;
     const openIt =
       by.kind === 'watcher'
-        ? `Open the watcher and give “${label}” a value that fits.`
+        ? `Open the automation and give “${label}” a value that fits.`
         : `Open the schedule and give “${label}” a value that fits.`;
     if (empty) {
       found.push({

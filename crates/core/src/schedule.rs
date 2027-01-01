@@ -1094,21 +1094,21 @@ impl Watcher {
     pub fn validate(&self) -> Vec<String> {
         let mut errors = Vec::new();
         if self.id.trim().is_empty() {
-            errors.push("Watcher id must not be empty.".to_string());
+            errors.push("Automation id must not be empty.".to_string());
         }
         if self.name.trim().is_empty() {
-            errors.push("Watcher name must not be empty.".to_string());
+            errors.push("Automation name must not be empty.".to_string());
         }
         if self.workflow_id.trim().is_empty() {
-            errors.push("Watcher needs a workflow.".to_string());
+            errors.push("Automation needs a workflow.".to_string());
         }
         let folder = self.kind == WatcherKind::FolderChanged;
         let mail = self.kind == WatcherKind::NewMail;
         if self.repo_dir.trim().is_empty() {
             if folder {
-                errors.push("Watcher needs a folder to watch.".to_string());
+                errors.push("Automation needs a folder to watch.".to_string());
             } else if self.kind.is_github() {
-                errors.push("Watcher needs a repository directory.".to_string());
+                errors.push("Automation needs a repository directory.".to_string());
             }
         } else if folder || mail {
             if !std::path::Path::new(&self.repo_dir).is_absolute() {
@@ -1136,9 +1136,9 @@ impl Watcher {
         {
             let least = self.kind.min_interval_secs();
             errors.push(if self.kind.is_github() {
-                format!("Watcher interval must be {least} s to 30 days (be kind to the API).")
+                format!("Automation interval must be {least} s to 30 days (be kind to the API).")
             } else {
-                format!("Watcher interval must be {least} s to 30 days.")
+                format!("Automation interval must be {least} s to 30 days.")
             });
         }
         if self.kind == WatcherKind::ChecksFailed {
@@ -1159,7 +1159,7 @@ impl Watcher {
         if matches!(self.kind, WatcherKind::PrUpdated | WatcherKind::Feedback)
             && self.pr_number.is_none()
         {
-            errors.push("PR-scoped watchers need a PR number.".to_string());
+            errors.push("Automations for one PR need a PR number.".to_string());
         }
         if matches!(self.kind, WatcherKind::NewEntry | WatcherKind::PageChanged) {
             match filled(self.address.as_deref()) {

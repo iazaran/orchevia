@@ -351,7 +351,7 @@ describe('turning it on', () => {
     // The normal form, with the place that it looked at.
     expect(await screen.findByLabelText('Folder to watch')).toHaveValue('/work/in');
     expect(await backend.listWatchers()).toEqual([]);
-    const save = button('Save watcher');
+    const save = button('Save automation');
     await waitFor(() => expect(save).toBeEnabled());
     await userEvent.click(save);
     return id;

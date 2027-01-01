@@ -141,7 +141,7 @@ export function BudgetSection({
               setDraft({ ...draft, hold: event.target.checked });
             }}
           />
-          Hold schedules and watchers with AI steps when it is used up
+          Hold automations with AI steps when it is used up
         </label>
         <div className="settings-row">
           <button type="submit" className="btn" disabled={saving}>

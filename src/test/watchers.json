@@ -149,8 +149,8 @@
         "checkIntervalSecs": 29
       },
       [
-        "Watcher needs a folder to watch.",
-        "Watcher interval must be 30 s to 30 days.",
+        "Automation needs a folder to watch.",
+        "Automation interval must be 30 s to 30 days.",
         "Name pattern must be a file name such as '*.pdf', without folders."
       ]
     ],
@@ -208,7 +208,7 @@
         "checkIntervalSecs": 60
       },
       [
-        "Watcher interval must be 300 s to 30 days (be kind to the API).",
+        "Automation interval must be 300 s to 30 days (be kind to the API).",
         "Branch name is not valid. Write a name such as 'main'."
       ]
     ],
@@ -245,7 +245,7 @@
         "repoDir": "",
         "checkIntervalSecs": 900
       },
-      ["Watcher needs a repository directory."]
+      ["Automation needs a repository directory."]
     ],
     [
       {
@@ -270,7 +270,7 @@
         "checkIntervalSecs": 60
       },
       [
-        "Watcher interval must be 300 s to 30 days.",
+        "Automation interval must be 300 s to 30 days.",
         "Enter the address of the site or page."
       ]
     ],
@@ -334,7 +334,7 @@
       },
       [
         "The folder for attached files must be a full path.",
-        "Watcher interval must be 60 s to 30 days.",
+        "Automation interval must be 60 s to 30 days.",
         "Enter the server for incoming mail, such as imap.gmail.com.",
         "Enter your email address.",
         "Choose the key that holds the password of this mailbox."
@@ -394,7 +394,7 @@
         "checkIntervalSecs": 5
       },
       [
-        "Watcher interval must be 30 s to 30 days.",
+        "Automation interval must be 30 s to 30 days.",
         "A workflow cannot wait for itself. Choose another one."
       ]
     ]

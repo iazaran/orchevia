@@ -25,7 +25,7 @@ it('saves a budget, shows how much is used and removes it again', async () => {
     unknownAttempts: 2,
   });
   await user.type(screen.getByLabelText('Budget per month (USD)'), '50');
-  await user.click(screen.getByLabelText(/Hold schedules and watchers/));
+  await user.click(screen.getByLabelText(/Hold automations/));
   await user.click(screen.getByRole('button', { name: 'Save budget' }));
   expect(await backend.getSetting('usage.budget')).toBe(
     '{"monthlyUsd":50,"holdAutomations":false}',
@@ -61,7 +61,7 @@ it('follows a budget that was changed on another device', async () => {
   const budget = { monthlyUsd: 50, holdAutomations: true };
   const read = vi.spyOn(backend, 'budgetStatus').mockResolvedValue({ ...status, budget });
   const { rerender } = render(<BudgetSection summary={summary} plans={{}} />);
-  const hold = await screen.findByLabelText(/Hold schedules and watchers/);
+  const hold = await screen.findByLabelText(/Hold automations/);
   expect(hold).toBeChecked();
   read.mockResolvedValue({
     ...status,

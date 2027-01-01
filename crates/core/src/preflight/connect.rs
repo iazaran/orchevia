@@ -47,7 +47,7 @@ async fn answer(contact: Contact) -> Finding {
             Err(problem) => (
                 Severity::MayStop,
                 problem,
-                Some("Check your internet connection and the server in the watcher.".into()),
+                Some("Check your internet connection and the server in the automation.".into()),
             ),
         },
         Ask::LocalAi { connection, model } => {

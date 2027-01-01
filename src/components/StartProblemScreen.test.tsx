@@ -60,7 +60,7 @@ it('goes back to a copy only after showing what is in it', async () => {
   expect(choose).toHaveBeenCalledWith(copy.name);
   const dialog = await screen.findByRole('alertdialog');
   expect(dialog).toHaveTextContent('by Orchevia 1.1.1: 12 workflows, 3 runs');
-  expect(dialog).toHaveTextContent('Schedules and watchers start switched off');
+  expect(dialog).toHaveTextContent('Automations start switched off');
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   expect(restore).not.toHaveBeenCalled();
   expect(discard).toHaveBeenCalledOnce();

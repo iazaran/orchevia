@@ -471,7 +471,7 @@ describe('automations approve what the workflows below may do', () => {
     });
     const user = await openEditor('Edit');
     await user.click(screen.getByRole('checkbox', { name: /starts by itself/ }));
-    const save = screen.getByRole('button', { name: 'Save watcher' });
+    const save = screen.getByRole('button', { name: 'Save automation' });
     await screen.findByText(/This workflow runs other workflows/);
     await waitFor(() => expect(save).toBeEnabled());
     await user.click(save);

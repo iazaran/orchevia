@@ -1293,7 +1293,7 @@
     "id": "watch-feedback",
     "version": 1,
     "name": "Address Review Feedback",
-    "description": "Check out a PR → address its review feedback → test → re-review, with up to two fix rounds. A feedback watcher can run it with the PR number. Leaves the change uncommitted for you.",
+    "description": "Check out a PR → address its review feedback → test → re-review, with up to two fix rounds. An automation can run it with the PR number when feedback arrives. Leaves the change uncommitted for you.",
     "category": "review",
     "workflow": {
       "schemaVersion": 6,

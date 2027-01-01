@@ -9449,7 +9449,7 @@ class MockBackend implements Backend {
   async saveWatcher(draft: Watcher, expected?: Watcher): Promise<Watcher> {
     const watcher = normalizeWatcher(draft);
     const errors = validateWatcher(watcher);
-    if (errors.length > 0) throw new Error(`Invalid watcher: ${errors.join('; ')}`);
+    if (errors.length > 0) throw new Error(`Invalid automation: ${errors.join('; ')}`);
     if (watcher.enabled && !this.workflows.has(watcher.workflowId))
       throw new Error(`Unknown workflow '${watcher.workflowId}'.`);
     if (watcher.enabled) {

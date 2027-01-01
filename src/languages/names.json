@@ -101,6 +101,9 @@
  "Choose the folder again. In n8n it was {0}, on the computer of n8n.": [
   0
  ],
+ "Choose the folder: {0}": [
+  0
+ ],
  "Choose what to do in {0}. If this workflow comes from a newer Orchevia, update Orchevia first.": [
   0
  ],
@@ -120,6 +123,9 @@
   0
  ],
  "Connect an app once. Your workflows can then look something up in it or prepare something there, such as a draft invoice, without AI. You can connect {0}. Excel, OneDrive, SharePoint, the calendar and To Do use your Microsoft account under Mailboxes.": [
+  0
+ ],
+ "Connect mailbox: {0}": [
   0
  ],
  "Connection to {0}": [
@@ -192,6 +198,12 @@
  "Enter this address in the form that opens: {0}": [
   0
  ],
+ "Examples and tests · <1>{0}</1>": [
+  0
+ ],
+ "Examples and tests · {0}": [
+  0
+ ],
  "Export: {0}": [
   0
  ],
@@ -221,6 +233,9 @@
  ],
  "For {0}, another AI also checks the answer.": [
   0
+ ],
+ "For “{0}” ({1}): in your Meta app, open WhatsApp and Configuration. Paste the address and the word there, and subscribe to “messages”.": [
+  1
  ],
  "Git made no worktree at {0}.": [
   0
@@ -467,6 +482,9 @@
  "Show {0} again": [
   0
  ],
+ "Show {0} in its folder": [
+  0
+ ],
  "Sign in again for {0}": [
   0
  ],
@@ -529,6 +547,9 @@
  ],
  "The connection “{0}” was made for {1}, but its key now opens {2}. Nothing was changed. Choose “Check” in Settings under Apps if this is right.": [
   1
+ ],
+ "The connection, its key and its conversations are removed from this computer. {0} still knows the key; delete it there too if you no longer need it.": [
+  0
  ],
  "The entries have none of the fields of this table: {0}.": [
   0
@@ -601,6 +622,9 @@
  ],
  "There is nothing to push: the branch {0} has no commits of its own.": [
   0
+ ],
+ "These stop working until you choose another connection: {0}. The connection, its key and its conversations are removed from this computer. {1} still knows the key; delete it there too if you no longer need it.": [
+  1
  ],
  "These stop working until you choose another connection: {0}. The key is removed from this computer. Delete it in {1} too if you no longer need it.": [
   1
@@ -694,12 +718,6 @@
  "Which company in {0}?": [
   0
  ],
- "Without an AI, {0} send or fetch something outside this computer.": [
-  0
- ],
- "Without an AI, {0} sends or fetches something outside this computer.": [
-  0
- ],
  "Workflow '{0}' run {1}: {2}\n{3}": [
   3
  ],
@@ -721,6 +739,9 @@
  "You already have a connection to {0} with this name. Choose another name.": [
   0
  ],
+ "You answer {0} yourself now, so the workflow sent nothing. Give it back under Conversations first if it should.": [
+  0
+ ],
  "You have one run of this job on GitHub since then, and nobody can tell whether it is the one of this step: {0}": [
   0
  ],
@@ -733,20 +754,20 @@
  "the account that {0} is connected with": [
   0
  ],
+ "{0}    {1}, app \"{2}\":\n{3}": [
+  1
+ ],
  "{0} (AI)": [
   0
  ],
  "{0} (app)": [
   0
  ],
- "{0} (required) · comes from what starts it": [
-  0
- ],
  "{0} (template)": [
   0
  ],
- "{0} (watcher)": [
-  0
+ "{0} It is not known whether the answer arrived. Look in {1} before you send it again.": [
+  1
  ],
  "{0} already exists.": [
   0
@@ -755,6 +776,15 @@
   0
  ],
  "{0} always works in the folder that Orchevia started in. You can change that under Settings, AI agents.": [
+  0
+ ],
+ "{0} are connected.": [
+  0
+ ],
+ "{0} are not on this computer yet. Follow the steps above, then choose Connect.": [
+  0
+ ],
+ "{0} brings messages only to a public address. Set up your receiver in Settings under Apps.": [
   0
  ],
  "{0} by {1}": [
@@ -820,6 +850,9 @@
  "{0} did not give the whole list.": [
   0
  ],
+ "{0} did not give this file. Look for it there.": [
+  0
+ ],
  "{0} did not say which company this key belongs to.": [
   0
  ],
@@ -858,6 +891,9 @@
   0
  ],
  "{0} gets your task, this answer and your words. This answer stays here. The AI works with full access to this computer.": [
+  0
+ ],
+ "{0} got {1} automatic answers within an hour, so nothing more was sent. Two programs may be writing to each other. Look at it under Conversations.": [
   0
  ],
  "{0} had already changed files.": [
@@ -908,6 +944,12 @@
  "{0} has no matching tools for these steps.": [
   0
  ],
+ "{0} has no messages.": [
+  0
+ ],
+ "{0} has no such templates.": [
+  0
+ ],
  "{0} has {1} questions for you": [
   0
  ],
@@ -916,9 +958,6 @@
  ],
  "{0} holds more than {1} files to watch. Watch a smaller folder or add a name pattern.": [
   0
- ],
- "{0} in {1}": [
-  1
  ],
  "{0} is a link or a file. Orchevia only uses a real folder there.": [
   0
@@ -954,6 +993,9 @@
   1
  ],
  "{0} is not installed on this computer.": [
+  0
+ ],
+ "{0} is not on this computer yet. Follow the steps above, then choose Connect.": [
   0
  ],
  "{0} is not there for Orchevia": [
@@ -1016,6 +1058,9 @@
  "{0} may read {1} before another step has made it.": [
   1
  ],
+ "{0} named an address that is not its own, so nothing was sent there.": [
+  0
+ ],
  "{0} named another address for the next page.": [
   0
  ],
@@ -1029,6 +1074,9 @@
   1
  ],
  "{0} needs an AI. Choose another one.": [
+  0
+ ],
+ "{0} needs no connection.": [
   0
  ],
  "{0} needs the file {1}": [
@@ -1104,6 +1152,15 @@
  "{0} stops on {1}.": [
   0
  ],
+ "{0} takes no files from a program. Put the file online and write its address into the answer.": [
+  0
+ ],
+ "{0} use no AI. They send or fetch something outside this computer.": [
+  0
+ ],
+ "{0} uses no AI. It sends or fetches something outside this computer.": [
+  0
+ ],
  "{0} was signed out, so {1} did this step.": [
   0,
   1
@@ -1118,14 +1175,14 @@
  "{0} would do": [
   0
  ],
- "{0} {1} has the change, so it is not done again.": [
+ "{0} {1} are not on this computer yet. Follow the steps above, then choose Connect.": [
+  1
+ ],
+ "{0} {1} is not on this computer yet. Follow the steps above, then choose Connect.": [
   1
  ],
  "{0} {1} was not asked instead. {2}": [
   1
- ],
- "{0} · comes from what starts it": [
-  0
  ],
  "{0}, item {1}:": [
   0

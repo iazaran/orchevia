@@ -132,7 +132,7 @@ export function AppConnections({
         ({ chat, enabled }) =>
           chat?.app === one.app && chat.account === one.name && (enabled || !on),
       )
-      .map(({ name }) => `${name} (watcher)`);
+      .map(({ name }) => `${name} (automation)`);
   const openLink = (link: string): void => {
     getBackend()
       .openLink(link)

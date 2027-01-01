@@ -304,7 +304,7 @@ fn prepare_candidate(next: &Path, source: &Path, version: &str) -> Result<Backup
         let mut watcher = before.clone();
         watcher.enabled = false;
         if !db.record_watcher_check(before, &watcher).map_err(read)? {
-            return Err(failed("a watcher could not be turned off".into()));
+            return Err(failed("an automation could not be turned off".into()));
         }
         paused += 1;
     }
@@ -322,7 +322,7 @@ fn prepare_candidate(next: &Path, source: &Path, version: &str) -> Result<Backup
     let body = if paused == 0 {
         "Your workflows, runs and settings are back.".to_string()
     } else {
-        "Your workflows, runs and settings are back. Schedules and watchers are off, so that \
+        "Your workflows, runs and settings are back. Automations are off, so that \
          two computers never do the same work. Turn on the ones you need in Automations."
             .to_string()
     };

@@ -331,7 +331,7 @@ export function MailboxSection(): React.JSX.Element {
       .map((w) => w.name),
     ...watchers
       .filter((watcher) => watcher.mailbox?.account === id)
-      .map((watcher) => `${watcher.name} (watcher)`),
+      .map((watcher) => `${watcher.name} (automation)`),
   ];
 
   const check = async (account: OutlookAccount): Promise<void> => {

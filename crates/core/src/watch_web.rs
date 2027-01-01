@@ -435,8 +435,8 @@ impl Scheduler {
     fn skipped(&self, watcher: &Watcher, what: &str) {
         self.notify(
             "watcher-error",
-            "Watcher skipped some",
-            &format!("Watcher '{}': {what}", watcher.name),
+            "Automation skipped some",
+            &format!("Automation '{}': {what}", watcher.name),
             None,
         );
     }
@@ -599,7 +599,7 @@ impl Scheduler {
                     "watcher-error",
                     "A page changes all the time",
                     &format!(
-                        "Watcher '{}': the page was different at each of the last {RESTLESS} checks. If these changes do not matter to you, add words that you look for, or check it less often.",
+                        "Automation '{}': the page was different at each of the last {RESTLESS} checks. If these changes do not matter to you, add words that you look for, or check it less often.",
                         watcher.name
                     ),
                     None,
@@ -814,7 +814,7 @@ impl Scheduler {
             "watcher-error",
             "Mails may go around in a circle",
             &format!(
-                "Watcher '{}': {in_a_row} times in a row, a run was followed at once by the next mail from {}. If the workflow itself causes these mails, let it send them elsewhere, or add words that only the right mails have. Until then it starts one run an hour.",
+                "Automation '{}': {in_a_row} times in a row, a run was followed at once by the next mail from {}. If the workflow itself causes these mails, let it send them elsewhere, or add words that only the right mails have. Until then it starts one run an hour.",
                 watcher.name,
                 shown_name(sender)
             ),
@@ -831,7 +831,7 @@ impl Scheduler {
             "watcher-error",
             "Files of a mail were not saved",
             &format!(
-                "Watcher '{}', mail '{}': {}.",
+                "Automation '{}', mail '{}': {}.",
                 watcher.name,
                 shown_name(&mail.subject),
                 mail.left_out.join(", ")

@@ -45,7 +45,7 @@ export function BackupSection(): React.JSX.Element {
       if (backup === null) return;
       const ok = await confirmDialog({
         title: 'Replace everything with this backup?',
-        message: `${describeBackup(backup)} It replaces all workflows, runs, schedules and settings on this computer, including runs that wait for you. Orchevia keeps a copy of what is here now, then restarts. Schedules and watchers start switched off.`,
+        message: `${describeBackup(backup)} It replaces all workflows, runs, schedules and settings on this computer, including runs that wait for you. Orchevia keeps a copy of what is here now, then restarts. Automations start switched off.`,
         confirmLabel: 'Restore and restart',
         danger: true,
       });

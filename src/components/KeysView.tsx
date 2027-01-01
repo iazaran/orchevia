@@ -39,7 +39,7 @@ export function KeysView(): React.JSX.Element {
       .map((profile) => `${profile.name} (AI)`),
     ...watchers
       .filter((watcher) => watcher.mailbox?.key === name)
-      .map((watcher) => `${watcher.name} (watcher)`),
+      .map((watcher) => `${watcher.name} (automation)`),
   ];
 
   const remove = async (key: KeyInfo): Promise<void> => {

@@ -2853,7 +2853,7 @@ fn address_feedback() -> Template {
         "watch-feedback",
         "Address Review Feedback",
         "review",
-        "Check out a PR → address its review feedback → test → re-review, with up to two fix rounds. A feedback watcher can run it with the PR number. Leaves the change uncommitted for you.",
+        "Check out a PR → address its review feedback → test → re-review, with up to two fix rounds. An automation can run it with the PR number when feedback arrives. Leaves the change uncommitted for you.",
         vec![pr_input(), test_input()],
         vec![
             start(),

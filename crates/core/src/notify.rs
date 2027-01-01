@@ -203,7 +203,7 @@ pub fn render_event(event: &NotifyEvent) -> (String, String, Option<String>) {
         ),
         NotifyEvent::FeedbackNeedsAction { watcher, detail } => (
             "News on GitHub".to_string(),
-            format!("Watcher '{watcher}': {detail}"),
+            format!("Automation '{watcher}': {detail}"),
             None,
         ),
         NotifyEvent::Budget {
@@ -221,7 +221,7 @@ pub fn render_event(event: &NotifyEvent) -> (String, String, Option<String>) {
             format!(
                 "AI steps cost USD {spent_usd:.2} of your USD {monthly_usd:.2} budget this month.{}",
                 match (reached, holds) {
-                    (true, true) => " Schedules and watchers with AI steps wait until next month or a higher budget. You can still start workflows yourself.",
+                    (true, true) => " Automations with AI steps wait until next month or a higher budget. You can still start workflows yourself.",
                     (true, false) => " Workflows keep running.",
                     _ => "",
                 }

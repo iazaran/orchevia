@@ -8142,7 +8142,7 @@ fn resolve_pr_number(
             .and_then(|s| s.trim().trim_start_matches('#').parse::<u64>().ok())
             .filter(|n| *n > 0)
             .ok_or_else(|| {
-                "PR number is 0: provide inputs.prNumber (watchers pass it automatically)."
+                "PR number is 0: provide inputs.prNumber (automations pass it automatically)."
                     .to_string()
             })
     };

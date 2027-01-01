@@ -700,7 +700,7 @@ describe('Automations view', () => {
       await checkDialog(
         user,
         screen.getByRole('button', { name: '+ New automation' }),
-        'Watcher editor',
+        'Automation editor',
       );
     },
     SLOW,

@@ -458,7 +458,7 @@ export function App(): React.JSX.Element {
             return (
               <button
                 key={item.id}
-                className={`nav-btn${view === item.id || (item.id === 'home' && view === 'advisor') ? ' active' : ''}`}
+                className={`nav-btn${view === item.id || (item.id === 'home' && view === 'advisor') || (item.id === 'runs' && view === 'sent') ? ' active' : ''}`}
                 onClick={() => {
                   setView(item.id);
                 }}

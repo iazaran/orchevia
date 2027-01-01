@@ -1904,7 +1904,7 @@ async fn keep_watcher(
         .save_watcher_if_unchanged(&watcher, expected)
         .map_err(|e| e.to_string())?;
     state.scheduler_wake.notify_one();
-    stored(&watcher.id)?.ok_or_else(|| "Failed to read back saved watcher.".to_string())
+    stored(&watcher.id)?.ok_or_else(|| "Failed to read back saved automation.".to_string())
 }
 
 /// Why this watcher cannot be on. It asks Git about its folders, which takes a

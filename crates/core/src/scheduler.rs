@@ -300,7 +300,7 @@ pub fn validate_dispatch_inputs(
             let watcher = db
                 .get_watcher(id)
                 .map_err(|e| e.to_string())?
-                .ok_or("Watcher was removed during dispatch.")?;
+                .ok_or("Automation was removed during dispatch.")?;
             if !watcher.enabled
                 || watcher.workflow_id != workflow.id
                 || (watcher.kind.gives_place() && inputs.get("repoDir") != Some(&watcher.repo_dir))
@@ -322,7 +322,7 @@ pub fn validate_dispatch_inputs(
 }
 
 /// The person paused or changed a watcher in the moment it started a run.
-pub(crate) const WATCHER_CHANGED: &str = "Watcher was disabled or changed during dispatch.";
+pub(crate) const WATCHER_CHANGED: &str = "Automation was disabled or changed during dispatch.";
 
 /// Whether the run of an event may begin, in the step that creates it: the
 /// watcher still looks for that, and nobody paused it since it looked.
@@ -890,7 +890,7 @@ impl Scheduler {
                         Ok(false) => {}
                         Err(e) => {
                             // It stays due.
-                            eprintln!("[scheduler] watcher '{}': {e}", watcher.name);
+                            eprintln!("[scheduler] automation '{}': {e}", watcher.name);
                             continue;
                         }
                     }
@@ -925,7 +925,7 @@ impl Scheduler {
             }
             let outcome = self.poll_watcher(starter, &watcher, now, budget).await;
             if let Err(e) = self.put_back(&watcher) {
-                eprintln!("[scheduler] watcher '{}': {e}", watcher.name);
+                eprintln!("[scheduler] automation '{}': {e}", watcher.name);
             }
             watcher.more = self.keeps_waiting(&watcher);
             if outcome.is_ok() {
@@ -982,14 +982,14 @@ impl Scheduler {
                     watcher.last_result = Some(format!("error: {e}"));
                     let changed = before.last_result != watcher.last_result;
                     self.record_watcher(&before, &watcher);
-                    notes.push(format!("watcher '{}' error: {e}", watcher.name));
+                    notes.push(format!("automation '{}' error: {e}", watcher.name));
                     // Failures must be visible: the Inbox shows this with
                     // details, once per new error rather than every poll.
                     if changed {
                         self.notify(
                             "watcher-error",
-                            "Watcher failed",
-                            &format!("Watcher '{}': {e}", watcher.name),
+                            "Automation failed",
+                            &format!("Automation '{}': {e}", watcher.name),
                             None,
                         );
                     }
@@ -1151,7 +1151,7 @@ impl Scheduler {
                 let mut numbers: Vec<_> = shas.keys().copied().collect();
                 numbers.sort_unstable();
                 let detail = format!(
-                    "watcher '{}' triggered {} ({} revision(s) deferred)",
+                    "automation '{}' triggered {} ({} revision(s) deferred)",
                     watcher.name,
                     runs.join(", "),
                     fresh.len() - shas.len()
@@ -1169,7 +1169,7 @@ impl Scheduler {
             _ => {
                 let number = watcher
                     .pr_number
-                    .ok_or_else(|| "PR-scoped watcher needs a PR number.".to_string())?;
+                    .ok_or_else(|| "An automation for one PR needs a PR number.".to_string())?;
                 if *budget == 0
                     || !self.watcher_current(watcher)?
                     || self.overlaps(&watcher.workflow_id, Some(number))?
@@ -1195,7 +1195,7 @@ impl Scheduler {
                     if !self.watcher_current(watcher)? || !self.refresh_budget(budget)? {
                         return Ok((
                             WatcherAction::Quiet,
-                            "deferred: watcher disabled, removed or scope changed during check"
+                            "deferred: automation disabled, removed or scope changed during check"
                                 .into(),
                         ));
                     }
@@ -1209,7 +1209,7 @@ impl Scheduler {
                             reason: "new PR revision".to_string(),
                         },
                         format!(
-                            "watcher '{}' triggered for new revision of #{number}: {run_id}",
+                            "automation '{}' triggered for new revision of #{number}: {run_id}",
                             watcher.name
                         ),
                     ));
@@ -1237,7 +1237,8 @@ impl Scheduler {
                 if !self.watcher_current(watcher)? || !self.refresh_budget(budget)? {
                     return Ok((
                         WatcherAction::Quiet,
-                        "deferred: watcher disabled, removed or scope changed during check".into(),
+                        "deferred: automation disabled, removed or scope changed during check"
+                            .into(),
                     ));
                 }
                 let shas = HashMap::from([(number, pr.head_sha.clone())]);
@@ -1258,7 +1259,7 @@ impl Scheduler {
                         ),
                     },
                     format!(
-                        "watcher '{}' triggered: {} on #{number}: {run_id}",
+                        "automation '{}' triggered: {} on #{number}: {run_id}",
                         watcher.name,
                         crate::watch_poll::count(fresh.len(), "new comment", "new comments")
                     ),
@@ -1764,7 +1765,7 @@ pub(crate) fn watcher_trigger(watcher: &Watcher) -> Result<HashMap<String, Strin
         (WatcherKind::Feedback | WatcherKind::PrUpdated, _) => {
             let number = watcher
                 .pr_number
-                .ok_or("PR-scoped watcher needs a PR number.")?;
+                .ok_or("An automation for one PR needs a PR number.")?;
             trigger.insert("prNumber".into(), number.to_string());
         }
         (WatcherKind::ChecksFailed, Some(branch)) => {
@@ -1792,7 +1793,7 @@ pub(crate) fn watcher_inputs(
         for &key in dynamic {
             let value = event
                 .get(key)
-                .ok_or("Watcher scope changed during dispatch.")?;
+                .ok_or("Automation scope changed during dispatch.")?;
             if watcher.kind.records_first() && !crate::watch::safe_event_value(key, value) {
                 return Err(format!(
                     "The {key} value has characters that are not safe in a workflow."
@@ -2692,7 +2693,7 @@ fi
         let notes_db = db.list_notifications(10, false).expect("notes");
         assert!(
             notes_db.iter().any(|n| n.kind == "watcher-error"
-                && n.title.contains("Watcher failed")
+                && n.title.contains("Automation failed")
                 && n.body.contains('W')),
             "{notes_db:?}"
         );

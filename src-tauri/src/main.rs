@@ -394,7 +394,7 @@ fn open_app() {
                         std::thread::spawn(|| {
                             orchevia_core::notify::dispatch_os(
                                 &say("Orchevia is still running"),
-                                &say("Schedules and watchers keep running. Open Orchevia from your app menu to show it again; quit from Automations → Background mode."),
+                                &say("Automations keep running. Open Orchevia from your app menu to show it again; quit from Automations → Background mode."),
                             );
                         });
                     }

@@ -33,13 +33,15 @@ describe('watcher status', () => {
       ],
     });
     render(<AutomationsView />);
-    const toggle = await screen.findByRole('switch', { name: "Run watcher 'Requested'" });
+    const toggle = await screen.findByRole('switch', {
+      name: "Run automation 'Requested'",
+    });
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     const header = toggle.closest('.automation-head-actions');
     expect(header).not.toBeNull();
     expect(
       within(header as HTMLElement).getByRole('button', {
-        name: "Delete watcher 'Requested'",
+        name: "Delete automation 'Requested'",
       }),
     ).toBeInTheDocument();
     expect(screen.getByText('Next check')).toBeDefined();
@@ -47,7 +49,7 @@ describe('watcher status', () => {
     expect(screen.getByText('quiet: no new requested revisions')).toBeDefined();
     expect(
       screen
-        .getByRole('button', { name: "Delete watcher 'Requested'" })
+        .getByRole('button', { name: "Delete automation 'Requested'" })
         .closest('.tool-card')
         ?.classList.contains('has-dismiss'),
     ).toBe(true);
@@ -121,7 +123,7 @@ it('shows repository validation before allowing an enabled watcher save', async 
   render(<AutomationsView />);
   await user.click(screen.getByRole('button', { name: 'Edit' }));
   await user.click(screen.getByRole('checkbox', { name: /starts by itself/ }));
-  const save = screen.getByRole('button', { name: 'Save watcher' });
+  const save = screen.getByRole('button', { name: 'Save automation' });
   // The scope check finishes before Save is offered; its problem waits for Save.
   await waitFor(() => expect(save).toBeEnabled());
   expect(screen.queryByText(/works in another folder/)).toBeNull();
@@ -141,7 +143,7 @@ it('goes to the empty address of a new watcher', async () => {
   render(<AutomationsView />);
   await user.click(screen.getByRole('button', { name: '+ New automation' }));
   await user.click(screen.getByRole('button', { name: /^A page changes/ }));
-  const save = screen.getByRole('button', { name: 'Save watcher' });
+  const save = screen.getByRole('button', { name: 'Save automation' });
   await waitFor(() => expect(save).toBeEnabled());
   await user.click(save);
   expect(await screen.findByRole('alert')).toHaveTextContent('Enter the address');
@@ -800,7 +802,7 @@ it('labels watcher-supplied PR fields and leaves only user inputs editable', asy
   expect(screen.queryByLabelText('repoDir (required)')).toBeNull();
   await user.type(screen.getByLabelText('reviewer (required)'), 'Alice');
   await user.click(screen.getByRole('checkbox', { name: /starts by itself/ }));
-  const save = screen.getByRole('button', { name: 'Save watcher' });
+  const save = screen.getByRole('button', { name: 'Save automation' });
   await waitFor(() => expect(save).toBeEnabled());
   await user.click(save);
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

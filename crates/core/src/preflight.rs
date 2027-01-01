@@ -467,7 +467,7 @@ impl<'a> Look<'a> {
                     Ok(trigger) => given = trigger,
                     Err(problem) => {
                         let finding = self.finding(here, "watcher-incomplete", Kind::Start, place);
-                        let fix = "Open the watcher and choose what it looks at.";
+                        let fix = "Open the automation and choose what it looks at.";
                         self.say(finding, Severity::Stops, problem, fix);
                     }
                 }
@@ -534,7 +534,7 @@ impl<'a> Look<'a> {
         let fix = if itself {
             match self.by {
                 StartedBy::Watcher(_) => {
-                    format!("Open the watcher and give “{label}” a value that fits.")
+                    format!("Open the automation and give “{label}” a value that fits.")
                 }
                 _ => format!("Open the schedule and give “{label}” a value that fits."),
             }
@@ -586,7 +586,7 @@ impl<'a> Look<'a> {
                 crate::scheduler::validate_watcher_definition(self.db, top.workflow, watcher);
             if let Err(problem) = checked.as_ref().map_err(String::as_str) {
                 if !known {
-                    let (problem, fix) = in_two(problem, "Open the watcher and save it again.");
+                    let (problem, fix) = in_two(problem, "Open the automation and save it again.");
                     let finding = Finding {
                         code: "watcher-scope",
                         ..finding
@@ -623,8 +623,8 @@ impl<'a> Look<'a> {
                 self.say(
                     of(self, "followed-workflow-missing", Kind::Start),
                     Severity::Stops,
-                    "The workflow that this watcher follows is not there any more.",
-                    "Open the watcher and choose another workflow to follow.",
+                    "The workflow that this automation follows is not there any more.",
+                    "Open the automation and choose another workflow to follow.",
                 );
             }
         }
@@ -638,8 +638,8 @@ impl<'a> Look<'a> {
                 None => self.say(
                     finding,
                     Severity::Stops,
-                    "The mailbox that this watcher reads is not connected on this computer.",
-                    "Connect it in Settings → Apps, or choose another one in the watcher.",
+                    "The mailbox that this automation reads is not connected on this computer.",
+                    "Connect it in Settings → Apps, or choose another one in the automation.",
                 ),
                 Some(account) if !account.problem.is_empty() => self.say(
                     finding,
