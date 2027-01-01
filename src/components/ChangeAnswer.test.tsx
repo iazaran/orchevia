@@ -7,7 +7,7 @@ import { __setMockBackendForTests } from '../lib/backend';
 import { doTask, doTaskAgain, isOnce } from '../lib/do-once';
 import { taskOf } from '../lib/repeated-work';
 import { __forgetTypedForTests } from '../lib/typed-drafts';
-import type { RunFile } from '../lib/outputs';
+import type { RunFiles } from '../lib/outputs';
 import type { StoredRun, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { ChangeAnswer } from './ChangeAnswer';
@@ -76,31 +76,127 @@ it('does the task again with the same AI and files, and opens the new run', asyn
   expect(field()).toHaveValue('');
 });
 
-it('works where the files of the first answer are, also after another change', async () => {
-  const folder = '/home/me/Orchevia/Write a welcome (abc123)';
-  const flyer: RunFile = {
-    path: `${folder}/flyer.html`,
-    folder,
+const FOLDER = '/home/me/Orchevia/Write a welcome (abc123)';
+/** What the computer says about the files of a run. */
+const filesOf = (more: Partial<RunFiles>): RunFiles => ({
+  folders: [FOLDER],
+  files: [],
+  truncated: false,
+  ...more,
+});
+/** The AI works and is not ready yet, unless it is told to. */
+const end = async (id: string): Promise<void> => {
+  await vi.waitFor(
+    async () => expect((await backend.getRun(id))?.status).toBe('succeeded'),
+    { timeout: 3_000 },
+  );
+};
+
+it('works where the first answer was written, also after another change', async () => {
+  // Nothing is listed: the only file there is a hidden one.
+  const look = vi.spyOn(backend, 'listRunFiles');
+  look.mockResolvedValue(filesOf({ taskFolder: FOLDER }));
+  const { unmount } = show();
+  [run, workflow] = await change('A red title');
+  expect(taskOf(workflow)?.step.config.workingDir).toBe(FOLDER);
+  await end(run.id);
+  unmount();
+  const second = show('The title is red.');
+  const [third, definition] = await change('And larger');
+  const step = taskOf(definition)?.step;
+  expect(step?.config.workingDir).toBe(FOLDER);
+  expect(step?.config.prompt).toContain('The title is red.');
+  expect(step?.config.prompt).not.toContain(ANSWER);
+  await end(third.id);
+  second.unmount();
+  // Somebody deleted the folder meanwhile, so the task gets a new one.
+  look.mockResolvedValue(filesOf({ taskFolder: null }));
+  show('The title is red.');
+  const [, fourth] = await change('In bold');
+  expect(taskOf(fourth)?.step.config.workingDir).toBeUndefined();
+});
+
+it('finds the folder by its files on a computer with an older version', async () => {
+  const flyer = {
+    path: `${FOLDER}/flyer.html`,
+    folder: FOLDER,
     relPath: 'flyer.html',
     size: 10,
     modifiedAt: run.startedAt,
-    kind: 'text',
+    kind: 'text' as const,
   };
-  vi.spyOn(backend, 'listChangedFiles').mockResolvedValueOnce({
-    folders: [folder],
-    files: [flyer],
-    truncated: false,
-  });
+  vi.spyOn(backend, 'listRunFiles').mockResolvedValue(filesOf({}));
+  vi.spyOn(backend, 'listChangedFiles').mockResolvedValue(filesOf({ files: [flyer] }));
+  show();
+  const [, next] = await change('A red title');
+  expect(taskOf(next)?.step.config.workingDir).toBe(FOLDER);
+});
+
+it('waits for another change of the same answer, which works in the same folder', async () => {
+  vi.spyOn(backend, 'listRunFiles').mockResolvedValue(filesOf({ taskFolder: FOLDER }));
   const { unmount } = show();
-  [run, workflow] = await change('A red title');
-  expect(taskOf(workflow)?.step.config.workingDir).toBe(folder);
+  const [second] = await change('A red title');
   unmount();
-  show('The title is red.');
-  const [, third] = await change('And larger');
-  const step = taskOf(third)?.step;
-  expect(step?.config.workingDir).toBe(folder);
-  expect(step?.config.prompt).toContain('The title is red.');
-  expect(step?.config.prompt).not.toContain(ANSWER);
+  show();
+  await userEvent.type(field(), 'In French');
+  await userEvent.click(button());
+  expect(
+    await screen.findByText(/already has a run open in its workspace/),
+  ).toBeVisible();
+  expect(field()).toHaveValue('In French');
+  expect((await backend.listRuns()).map(({ id }) => id)).toEqual([second.id, run.id]);
+  await end(second.id);
+  await userEvent.click(button());
+  await waitFor(async () => expect(await backend.listRuns()).toHaveLength(3));
+});
+
+it('says what another device let the AI do meanwhile, before it starts', async () => {
+  show();
+  expect(screen.queryByText(/full access/)).toBeNull();
+  await userEvent.type(field(), 'Shorter');
+  const [profile] = (await backend.listAgentProfiles()).filter(({ id }) => id === codex);
+  if (!profile) throw new Error('fixture');
+  await backend.saveAgentProfile({
+    ...profile,
+    permissionLevel: 'fullAccess',
+    workingDirMode: 'profile',
+    workingDir: '/home/me/shop',
+  });
+  // Also when the list of AIs was loaded again behind the page.
+  useAppStore.setState({ profiles: await backend.listAgentProfiles() });
+  await userEvent.click(button());
+  expect(
+    await screen.findByText(/^My Codex just changed: the folder, what it may do\./),
+  ).toBeVisible();
+  expect(
+    screen.getByText(/The AI works with full access to this computer/),
+  ).toBeVisible();
+  expect(await backend.listRuns()).toHaveLength(1);
+  expect(field()).toHaveValue('Shorter');
+  await userEvent.click(button());
+  await waitFor(async () => expect(await backend.listRuns()).toHaveLength(2));
+});
+
+it('does not start with an AI that is gone or that cannot open the files', async () => {
+  const note = vi.spyOn(useAppStore.getState(), 'pushUiNotice');
+  const { unmount } = show();
+  await userEvent.type(field(), 'Shorter');
+  const [profile] = (await backend.listAgentProfiles()).filter(({ id }) => id === codex);
+  if (!profile) throw new Error('fixture');
+  const service = { ...profile, adapter: 'direct' as const };
+  const list = vi.spyOn(backend, 'listAgentProfiles').mockResolvedValue([service]);
+  useAppStore.setState({ profiles: [service] });
+  unmount();
+  const again = show();
+  await userEvent.click(button());
+  expect(
+    await screen.findByText(/^My Codex cannot open files, so this task did not start/),
+  ).toBeVisible();
+  list.mockResolvedValue([]);
+  await userEvent.click(button());
+  await waitFor(() => expect(again.container).toBeEmptyDOMElement());
+  expect(note.mock.calls[0]?.[0].text).toBe("The AI 'My Codex' is not there any more.");
+  expect(await backend.listRuns()).toHaveLength(1);
 });
 
 it('keeps the words when it cannot start, or when another run is shown', async () => {

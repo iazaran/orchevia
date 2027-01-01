@@ -153,7 +153,8 @@ You do not need a workflow to begin:
    "shorter" or "in French", and choose **Do it again with this change**. The same AI gets your task,
    its files, this answer and your words, and gives a whole new answer in a run of its own. You can do that
    as often as you like: each change starts from the newest answer. When the first answer left files in
-   its folder, the AI works on with them there.
+   its folder, the AI works on with them there, so only one change at a time can work in that folder.
+   When the AI may do something else than when you opened the page, Orchevia says so and waits for you.
 3. Was it good, and do you need it more often? Choose **Let it repeat** below the report. Your
    changes are already in the task.
 4. Is something different each time, such as a link or a name? Press **Ask me for “…”**, or select the

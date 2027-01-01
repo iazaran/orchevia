@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
+import { hasFullAccess, withAppDefault } from '../lib/agents';
 import { mayEdit } from '../lib/backend';
-import { doTaskAgain, isOnce } from '../lib/do-once';
+import { doTaskAgain, isOnce, opensFiles, toldAbout, whatChanged } from '../lib/do-once';
 import { errorMessage } from '../lib/errors';
 import { MAX_FEEDBACK_CHARS } from '../lib/feedback';
 import { showStarted } from '../lib/go-on';
@@ -29,15 +30,55 @@ export function ChangeAnswer({
   const listed = useAppStore((s) => s.workflows.some((w) => w.id === run.workflowId));
   const profiles = useAppStore((s) => s.profiles);
   const task = workflow && taskOf(workflow);
+  const appDefault = useAppStore((s) => s.agentPermissionDefault);
+  const abilities = useAppStore((s) => s.agentAbilities);
   const agent = profiles.find((one) => one.id === task?.step.config.agentProfileId);
-  if (!isOnce(run) || listed || !mayEdit() || !workflow || !agent || answer.trim() === '')
+  // What the AI may do since this page is open. Another device can change it meanwhile,
+  // and then the person reads that before anything starts.
+  const [told, setTold] = useState<string | null>(null);
+  if (told === null && agent) setTold(toldAbout(agent, appDefault, abilities));
+  if (
+    !isOnce(run) ||
+    listed ||
+    !mayEdit() ||
+    !workflow ||
+    !task ||
+    !agent ||
+    answer.trim() === ''
+  )
     return null;
+  /** Gives the new run, or null when the person has to know something first. */
+  const begin = async (): Promise<string | null> => {
+    const { profiles: all, ...may } = await useAppStore.getState().agentsNow();
+    const fresh = all.find((one) => one.id === agent.id);
+    if (fresh === undefined) {
+      const content = `The AI '${agent.name}' is not there any more.`;
+      useAppStore.getState().pushUiNotice({ content, text: content, variant: 'error' });
+      return null;
+    }
+    const now = toldAbout(fresh, may.agentPermissionDefault, may.agentAbilities);
+    if (now !== told) {
+      setTold(now);
+      setError(
+        `${fresh.name} just changed: ${whatChanged(told ?? now, now)}. If that is right, choose Do it again with this change once more.`,
+      );
+      return null;
+    }
+    if (task.files.length > 0 && !opensFiles(fresh)) {
+      setError(
+        `${fresh.name} cannot open files, so this task did not start: “${task.prompt.slice(0, 200)}”`,
+      );
+      return null;
+    }
+    return doTaskAgain(run, workflow, answer, text);
+  };
   const start = (): void => {
     if (busy || text.trim() === '') return;
     setBusy(true);
     setError(null);
-    doTaskAgain(run, workflow, answer, text)
+    begin()
       .then((runId) => {
+        if (runId === null) return undefined;
         setText(undefined);
         return showStarted(runId);
       })
@@ -83,6 +124,8 @@ export function ChangeAnswer({
             ? `${agent.name} gets your task, the beginning of this long answer and your words.`
             : `${agent.name} gets your task, this answer and your words.`}{' '}
           This answer stays here.
+          {hasFullAccess(withAppDefault(agent, appDefault)) &&
+            ' The AI works with full access to this computer.'}
         </p>
       </div>
       {error !== null && (
