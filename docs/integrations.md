@@ -406,6 +406,8 @@ In **Settings → Apps → + Add an app**, search for the service by name. The f
 
 The four browser sign-ins depend on the provider and your account. Check the tools it returns before running a workflow.
 
+[Stripe](https://docs.stripe.com/mcp) takes only an agent API key or a browser sign-in from 11 January 2027. Other keys stop working there, restricted ones too.
+
 Open **Settings → Apps → + Add an app** and pick a setup, or choose **Another app** for one that is not in the list. A setup fills in the command and arguments, lists how to sign in, writes
 the `export` lines for your shell profile, checks which of those variables the
 running app can see (names only, never values), and lists tools you can call.

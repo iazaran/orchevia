@@ -1364,11 +1364,13 @@ export const MCP_PRESETS: McpPreset[] = [
     needs: 'Node.js',
     steps: [
       'Create a Stripe agent API key with read permissions and export STRIPE_AGENT_API_KEY.',
+      'From 11 January 2027 Stripe refuses every other key here, restricted keys too.',
       'The header holds only the variable name; mcp-remote reads the key from your environment.',
       'Or remove the two --header lines to sign in with OAuth in the browser.',
     ],
     tools: [
       { name: 'stripe_api_search', args: 'query' },
+      { name: 'stripe_api_read', args: '' },
       { name: 'search_stripe_documentation', args: 'question' },
     ],
     source: 'https://docs.stripe.com/mcp',

@@ -316,6 +316,12 @@ describe('MCP presets', () => {
     }
   });
 
+  it('asks for the only kind of key that Stripe takes', () => {
+    const stripe = MCP_PRESETS.find((p) => p.id === 'stripe');
+    expect(stripe?.env).toEqual(['STRIPE_AGENT_API_KEY']);
+    expect(stripe?.steps.join(' ')).toMatch(/agent API key.*11 January 2027/);
+  });
+
   it('moves a Notion server from the retired local package to the hosted one', () => {
     const old = {
       id: 'n',

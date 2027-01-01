@@ -4026,6 +4026,7 @@
 "Friday": {"in":["src/lib/advisor-text.ts","src/lib/schedule-text.ts"],"as":["DAYS","fri"]},
 "Friendly": {"in":["src/lib/builtin-templates.json"],"as":["choice (Blog Post from a Brief)","choice (YouTube Video Kit)"]},
 "From": {"in":["src/lib/builtin-templates.json","src/lib/business-apps.json","src/lib/watch-use.ts"],"as":["label","question (A Draft Reply for Every Mail)","question (A Welcome Letter for Every Booking)"]},
+"From 11 January 2027 Stripe refuses every other key here, restricted keys too.": {"in":["src/lib/integrations.ts"],"as":["steps"]},
 "From Jira or Shortcut.": {"in":["src/lib/step-choices.ts"],"as":["help"]},
 "From a blog, a news site, a YouTube channel or a podcast.": {"in":["src/lib/step-choices.ts"],"as":["help"]},
 "From a public directory": {"in":["src/components/ServicePicker.tsx"],"as":["title"]},
