@@ -22,19 +22,33 @@ pub fn start(state: &AppState) {
     tauri::async_runtime::spawn(chats::collect::keep_collecting(db, bell));
 }
 
+/// `find`: only those with these words. A page that says nothing gets the first
+/// ones.
 #[tauri::command]
-pub fn list_chats(state: State<'_, AppState>) -> Result<Vec<Chat>> {
-    state.db.list_chats(200).map_err(plain)
+pub fn list_chats(
+    state: State<'_, AppState>,
+    most: Option<usize>,
+    find: Option<String>,
+) -> Result<Vec<Chat>> {
+    let most = most.unwrap_or(200);
+    let words = find.unwrap_or_default();
+    state.db.find_chats(&words, most).map_err(plain)
 }
 
 #[tauri::command]
 pub fn open_chat(state: State<'_, AppState>, id: String, most: usize) -> Result<Option<Opened>> {
-    state.db.open_chat(&id, most.clamp(1, 1_000)).map_err(plain)
+    state.db.open_chat(&id, most).map_err(plain)
 }
 
+/// `newest` is the newest message that the page showed. Without it, all of them
+/// count as seen.
 #[tauri::command]
-pub fn chat_seen(state: State<'_, AppState>, id: String) -> Result<()> {
-    state.db.chat_seen(&id).map_err(plain)
+pub fn chat_seen(state: State<'_, AppState>, id: String, newest: Option<i64>) -> Result<()> {
+    match newest {
+        Some(message) => state.db.chat_seen_to(&id, message),
+        None => state.db.chat_seen(&id),
+    }
+    .map_err(plain)
 }
 
 /// Answer by hand. `file` is a path on this computer, so a paired browser

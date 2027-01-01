@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { getBackend, mayEdit } from '../lib/backend';
 import { startText, USUAL_STARTS, usualStart, type BuildStart } from '../lib/build-start';
+import { offersMessages } from '../lib/business-apps';
 import { buildIdeas, toggleSentence, WORD_GROUPS } from '../lib/build-words';
 import { shown } from '../lib/language';
 import {
@@ -173,11 +174,14 @@ export function StartField({
           if (chosen) onStart(chosen);
         }}
       >
-        {Object.entries(USUAL_STARTS).map(([key, one]) => (
-          <option key={key} value={key}>
-            {name(one)}
-          </option>
-        ))}
+        {Object.entries(USUAL_STARTS)
+          // The computer of a paired browser can be too old for messages.
+          .filter(([key]) => key !== 'message' || offersMessages() || usual === key)
+          .map(([key, one]) => (
+            <option key={key} value={key}>
+              {name(one)}
+            </option>
+          ))}
         {other !== null && <option value="other">{name(other)}</option>}
       </select>
       {start.kind !== 'hand' && (

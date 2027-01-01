@@ -419,9 +419,9 @@ pub(super) async fn dispatch(
         "try_app_action" => {
             encode(crate::business::try_app_action(state, arg!("action"), arg!("vars")).await?)
         }
-        "list_chats" => encode(crate::chats::list_chats(state)?),
+        "list_chats" => encode(crate::chats::list_chats(state, arg!("most"), arg!("find"))?),
         "open_chat" => encode(crate::chats::open_chat(state, arg!("id"), arg!("most"))?),
-        "chat_seen" => encode(crate::chats::chat_seen(state, arg!("id"))?),
+        "chat_seen" => encode(crate::chats::chat_seen(state, arg!("id"), arg!("newest"))?),
         // Without a file: the browser could name any one of this computer.
         "answer_chat" => {
             encode(crate::chats::answer_chat(state, arg!("id"), arg!("text"), None).await?)

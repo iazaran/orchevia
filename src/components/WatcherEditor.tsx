@@ -27,6 +27,7 @@ import {
   type Watcher,
   type WatcherKind,
 } from '../lib/scheduler';
+import { offersMessages } from '../lib/business-apps';
 import { isOutlookMailbox, type Mailbox, type WatchLook } from '../lib/watch';
 import {
   completeAddress,
@@ -74,6 +75,9 @@ import { useUnsaved } from './useUnsaved';
 
 export type Change = (patch: Partial<Watcher>) => void;
 
+/** The computer of a paired browser can be too old for messages. */
+const offered = (kind: WatcherKind): boolean => kind !== 'newMessage' || offersMessages();
+
 /** What should start the workflow? One click answers. */
 export function KindChoice({
   value,
@@ -107,7 +111,7 @@ export function KindChoice({
         <section key={group.title} className="watch-group" aria-label={group.title}>
           <h4>{group.title}</h4>
           <div className="choice-grid">
-            {group.kinds.map((kind) => {
+            {group.kinds.filter(offered).map((kind) => {
               const { title, help, icon } = KINDS[kind];
               return (
                 <button

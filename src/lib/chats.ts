@@ -37,6 +37,9 @@ export interface Chat {
   lastText: string;
   lastWay: MessageWay;
   unread: number;
+  /** The number of its newest message, so that a page knows when to read it
+   * again. */
+  newest?: number;
   /** The person has to answer and has not done so yet. */
   needsYou: boolean;
   /** The run that works on it now, and whether it waits for a yes. */
@@ -62,6 +65,16 @@ export interface OpenedChat {
   /** Why an answer cannot go out now, such as the 24 hours of WhatsApp. */
   closed?: string;
 }
+
+/** An answer that the person has not sent yet. */
+export interface ChatDraft {
+  text: string;
+  /** A file on this computer. */
+  file: string | null;
+}
+
+/** How many conversations the list asks for, and how many more each time. */
+export const CHATS_AT_ONCE = 200;
 
 /** How the collecting goes for one connection. */
 export interface ChatLine {

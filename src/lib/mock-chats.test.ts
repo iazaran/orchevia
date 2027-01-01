@@ -26,6 +26,41 @@ it('keeps one conversation for each person, with every message', async () => {
   expect(await backend.openChat('c0', 50)).toBeNull();
 });
 
+it('finds a conversation by a name, the service or a word of any message', async () => {
+  const anna = letter('Anna', 'Ist die ÜBERGABE fertig?');
+  letter('Anna', 'Danke');
+  letter('Ben', 'Hi', { title: '#orders' });
+  const found = async (words: string): Promise<string[]> =>
+    (await backend.listChats(undefined, words)).map(({ name }) => name);
+  expect(await found(' übergabe ')).toEqual(['Anna']);
+  expect(await found('#ORDERS')).toEqual(['Ben']);
+  expect((await found('telegram')).sort()).toEqual(['Anna', 'Ben']);
+  expect(await found('100%')).toEqual([]);
+  expect(await backend.listChats(1)).toHaveLength(1);
+  // What a note says is only for the person.
+  await backend.setChatState(anna, 'person');
+  expect(await found('handed over')).toEqual([]);
+});
+
+it('counts as seen only what the page showed', async () => {
+  const anna = letter('Anna', 'Hello');
+  const shown = (await backend.openChat(anna, 50))?.messages.at(-1)?.id ?? 0;
+  letter('Anna', 'One more thing');
+  await backend.chatSeen(anna, shown);
+  const now = async (): Promise<[number, number | undefined]> => {
+    const [chat] = await backend.listChats();
+    return [chat?.unread ?? 0, chat?.newest];
+  };
+  expect(await now()).toEqual([1, shown + 1]);
+  await backend.chatSeen(anna, shown + 1);
+  // A late word about an older one changes nothing, and nobody can see ahead.
+  await backend.chatSeen(anna, shown);
+  expect((await now())[0]).toBe(0);
+  await backend.chatSeen(anna, 9_999);
+  letter('Anna', 'And another');
+  expect((await now())[0]).toBe(1);
+});
+
 it('puts who needs a person first, until an answer by hand', async () => {
   const anna = letter('Anna', 'I want my money back');
   letter('Ben', 'Are you open?');

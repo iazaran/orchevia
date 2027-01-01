@@ -583,8 +583,24 @@ fn check_decision(db: &orchevia_core::db::SqliteDb, args: &mut Value) -> Result<
     Ok(())
 }
 /// Arguments can hold a key that someone pasted there. Only a browser that
-/// may edit them needs to see them.
+/// may edit them needs to see them. Of the files in a conversation every browser
+/// gets only what it shows: the address at the service can open without a key,
+/// and the path is about this computer.
 fn trimmed(access: &Access, cmd: &str, mut value: Value) -> Value {
+    if cmd == "open_chat" {
+        // `get_mut`, because an index would add what is missing.
+        let messages = value.get_mut("messages").and_then(Value::as_array_mut);
+        for file in messages
+            .into_iter()
+            .flatten()
+            .filter_map(|message| message.get_mut("files")?.as_array_mut())
+            .flatten()
+            .filter_map(Value::as_object_mut)
+        {
+            file.retain(|key, _| ["name", "kind", "size"].contains(&key.as_str()));
+        }
+        return value;
+    }
     let field = match cmd {
         "list_agent_profiles" => "extraArgs",
         "list_mcp_servers" => "args",
@@ -1792,6 +1808,36 @@ mod tests {
                 assert_eq!(shown[0]["id"], "a");
             }
             assert_eq!(trimmed(&access, "list_runs", list.clone()), list);
+        }
+    }
+
+    #[test]
+    fn no_browser_gets_the_address_or_the_path_of_a_file_in_a_conversation() {
+        let opened = json!({
+            "chat": {"id": "c1"},
+            "messages": [
+                {"id": 1, "text": "Here it is", "files": [{
+                    "name": "photo.jpg", "kind": "image/jpeg", "size": 5,
+                    "from": "https://files.example/photo.jpg?sig=secret",
+                    "path": "/home/me/photo.jpg",
+                }]},
+                {"id": 2, "text": "Thank you", "files": []},
+            ],
+            "more": false,
+        });
+        let mut access = fixture(true);
+        for level in [Level::View, Level::Operate, Level::Full] {
+            access.level = Some(level);
+            let shown = trimmed(&access, "open_chat", opened.clone());
+            assert_eq!(
+                shown["messages"][0]["files"],
+                json!([{"name": "photo.jpg", "kind": "image/jpeg", "size": 5}]),
+                "{level:?}"
+            );
+            assert_eq!(shown["messages"][1], opened["messages"][1]);
+            assert_eq!(shown["chat"], opened["chat"]);
+            // It is gone.
+            assert_eq!(trimmed(&access, "open_chat", Value::Null), Value::Null);
         }
     }
 

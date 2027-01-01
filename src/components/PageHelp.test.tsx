@@ -130,3 +130,26 @@ it('says in a browser what is done on the computer', () => {
   expect(screen.getByText(place)).toBeVisible();
   browser.mockRestore();
 });
+
+it('promises a browser only what it may do', () => {
+  useAppStore.setState({ view: 'conversations' });
+  const browser = vi
+    .spyOn(access, 'pairedBrowser')
+    .mockReturnValue({} as ReturnType<typeof access.pairedBrowser>);
+  const runs = vi.spyOn(access, 'mayRun').mockReturnValue(true);
+  const answers = (): HTMLElement | null =>
+    screen.queryByRole('heading', { name: 'Answer a customer yourself' });
+  const { unmount } = render(<PageHelp />);
+  expect(screen.getByText(/Here you can read, answer and give/)).toBeVisible();
+  expect(answers()).toBeVisible();
+  unmount();
+  runs.mockReturnValue(false);
+  render(<PageHelp />);
+  expect(screen.queryByText(/Here you can read, answer and give/)).toBeNull();
+  expect(
+    screen.getByText(/choose “Run and approve” for it on the computer/),
+  ).toBeVisible();
+  expect(answers()).toBeNull();
+  runs.mockRestore();
+  browser.mockRestore();
+});

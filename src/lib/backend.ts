@@ -432,13 +432,14 @@ import { mockRegistryApps, type RegistryApp } from './app-registry';
 import { mockWebAnswer } from './mock-web';
 import { appAbout, MockBusiness, sampleAppValues } from './mock-business';
 import { MockChats, type Arriving } from './mock-chats';
-import type {
-  Chat,
-  ChatLine,
-  ChatRoom,
-  ChatState,
-  OpenedChat,
-  ReceiverInfo,
+import {
+  CHATS_AT_ONCE,
+  type Chat,
+  type ChatLine,
+  type ChatRoom,
+  type ChatState,
+  type OpenedChat,
+  type ReceiverInfo,
 } from './chats';
 import {
   appResult,
@@ -1341,12 +1342,14 @@ export interface Backend {
   /** Do a reading action once, to see what comes back. */
   tryAppAction(action: AppAction, vars: Record<string, string>): Promise<TriedAppAction>;
   /** Conversations with customers, those that wait for the person first
-   * (v1.5.0). */
-  listChats(): Promise<Chat[]>;
+   * (v1.5.0). `find`: only those with these words in a name, the service or any
+   * message. */
+  listChats(most?: number, find?: string): Promise<Chat[]>;
   /** One of them with its newest messages. Null: it is gone. */
   openChat(id: string, most: number): Promise<OpenedChat | null>;
-  /** The person looked at it. */
-  chatSeen(id: string): Promise<void>;
+  /** The person looked at it. `newest` is the newest message that the page
+   * showed: one that came meanwhile stays new. */
+  chatSeen(id: string, newest?: number): Promise<void>;
   /** Answer by hand. The conversation then belongs to the person. */
   answerChat(id: string, text: string, file: string | null): Promise<void>;
   /** Take it over, or give it back to the workflows. Whether it changed. */
@@ -2568,14 +2571,14 @@ class TauriBackend implements Backend {
   tryAppAction(action: AppAction, vars: Record<string, string>): Promise<TriedAppAction> {
     return this.invoke('try_app_action', { action, vars });
   }
-  listChats(): Promise<Chat[]> {
-    return this.invoke('list_chats');
+  listChats(most?: number, find?: string): Promise<Chat[]> {
+    return this.invoke('list_chats', { most: most ?? null, find: find ?? null });
   }
   openChat(id: string, most: number): Promise<OpenedChat | null> {
     return this.invoke('open_chat', { id, most });
   }
-  chatSeen(id: string): Promise<void> {
-    return this.invoke('chat_seen', { id });
+  chatSeen(id: string, newest?: number): Promise<void> {
+    return this.invoke('chat_seen', { id, newest: newest ?? null });
   }
   answerChat(id: string, text: string, file: string | null): Promise<void> {
     return this.invoke('answer_chat', { id, text, file });
@@ -10752,16 +10755,16 @@ class MockBackend implements Backend {
     this.persist();
   }
 
-  async listChats(): Promise<Chat[]> {
-    return this.chats.list();
+  async listChats(most = CHATS_AT_ONCE, find = ''): Promise<Chat[]> {
+    return this.chats.list(find).slice(0, most);
   }
 
   async openChat(id: string, most: number): Promise<OpenedChat | null> {
     return this.chats.open(id, most);
   }
 
-  async chatSeen(id: string): Promise<void> {
-    this.chats.seen(id);
+  async chatSeen(id: string, newest?: number): Promise<void> {
+    this.chats.seen(id, newest);
   }
 
   async answerChat(id: string, text: string, file: string | null): Promise<void> {

@@ -358,6 +358,80 @@ fn the_history_says_who_wrote_what_and_ends_before_the_question() {
 }
 
 #[test]
+fn everybody_can_be_found_and_listed_however_many_wrote() {
+    let db = db();
+    let write = |channel: usize, minutes: i64, text: &str| {
+        let mut one = letter(&format!("{channel}-{minutes}"), text);
+        one.channel = channel.to_string();
+        one.name = format!("Guest {channel:03}");
+        one.at = Utc::now() - Duration::minutes(minutes);
+        keep(&db, &one).chat
+    };
+    let first = write(0, 9_000, "Ist die ÜBERGABE schon fertig?");
+    for channel in 1..=620 {
+        write(channel, 8_000 - channel as i64, "Hello");
+    }
+    write(0, 8_999, "Danke");
+    assert_eq!(db.list_chats(200).unwrap().len(), 200);
+    assert_eq!(db.list_chats(700).unwrap().len(), 621);
+    // By a name, by a word of an older message, and by the service.
+    let ids = |words: &str, most| {
+        let found = db.find_chats(words, most).unwrap();
+        found.into_iter().map(|one| one.id).collect::<Vec<_>>()
+    };
+    for words in [" guest 000 ", "übergabe"] {
+        assert_eq!(ids(words, 200), std::slice::from_ref(&first), "{words}");
+    }
+    assert_eq!(ids("TELEGRAM", 10).len(), 10);
+    assert_eq!(ids("", 700).len(), 621);
+    assert!(ids("100%", 200).is_empty());
+}
+
+#[test]
+fn a_long_conversation_says_that_there_is_more() {
+    let db = db();
+    let chat = keep(&db, &letter("0", "Hello")).chat;
+    for number in 1..=1_100 {
+        db.keep_answer(
+            &chat,
+            Direction::Out,
+            (&number.to_string(), "", "Yes"),
+            &[],
+            None,
+        )
+        .unwrap();
+    }
+    let read = |most| {
+        let opened = db.open_chat(&chat, most).unwrap().unwrap();
+        (opened.messages.len(), opened.more)
+    };
+    assert_eq!(read(1_000), (1_000, true));
+    assert_eq!(read(1_100), (1_100, true));
+    assert_eq!(read(1_101), (1_101, false));
+}
+
+#[test]
+fn only_what_the_page_showed_counts_as_seen() {
+    let db = db();
+    let chat = keep(&db, &letter("1", "Hello")).chat;
+    let shown = db.open_chat(&chat, 50).unwrap().unwrap();
+    // It arrives after the page was read, and before the page says so.
+    keep(&db, &letter("2", "One more thing"));
+    db.chat_seen_to(&chat, shown.messages[0].id).unwrap();
+    let now = || db.list_chats(10).unwrap().remove(0);
+    assert_eq!(now().unread, 1);
+    assert!(now().newest > shown.chat.newest);
+    db.chat_seen_to(&chat, now().newest).unwrap();
+    assert_eq!(now().unread, 0);
+    // A late word about an older one changes nothing, and nobody can see ahead.
+    db.chat_seen_to(&chat, shown.messages[0].id).unwrap();
+    assert_eq!(now().unread, 0);
+    db.chat_seen_to(&chat, i64::MAX).unwrap();
+    keep(&db, &letter("3", "And another"));
+    assert_eq!(now().unread, 1);
+}
+
+#[test]
 fn old_conversations_and_those_of_a_removed_connection_go() {
     let db = db();
     let chat = keep(&db, &letter("1", "Hello")).chat;
