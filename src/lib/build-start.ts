@@ -52,8 +52,19 @@ const MORE_DAYS = `(?: ?(?:,|and|et|en|und|y|&) ?(?:(?:and|et|en|und|y) )?(?:(?:
 /** "Monday to Friday". */
 const TO_DAY = ' ?(?:to|till|until|through|bis|au|tot en met|t/m|tot|a|-|–) ?';
 const when = new RegExp(
-  `(^|[^\\p{L}])(?:(?:${EVERY}) (?:(${WORKDAY})|(${DAY_MORNING})|(${DAY_AFTERNOON})|(${DAY_EVENING})|(${ANY_DAY})|(${WEEK})|((?:${DAY})(?:${TO_DAY}(?:${DAY})|${MORE_DAYS}))(?: (?:(${DAY_MORNING})|(${DAY_AFTERNOON})|(${DAY_EVENING})))?)|((?:${EACH_DAY})${MORE_DAYS}))${EDGE}`,
+  `(^|[^\\p{L}])(?:(?:${EVERY}) (?:(${WORKDAY})|(${DAY_MORNING})|(${DAY_AFTERNOON})|(${DAY_EVENING})|(${ANY_DAY})|(${WEEK})|((?:${DAY})(?:${TO_DAY}(?:${DAY})|${MORE_DAYS})))|((?:${EACH_DAY})${MORE_DAYS}))${EDGE}`,
   'iu',
+);
+
+/** "every Friday afternoon", "todos los viernes por la tarde". */
+const partOfDay = new RegExp(
+  `^ (?:(?:in|on|por|en|am|le|dans|de) )?(?:(?:the|la|der|den) |l')?(?:(${DAY_MORNING})|(${DAY_AFTERNOON})|(${DAY_EVENING}))${EDGE}`,
+  'iu',
+);
+/** "vrijdagmiddag" and "Freitagabend" are two words in one. */
+const DAY_AND_PART = new RegExp(
+  `(dag|tag|mittwoch|sonnabend)(ochtend|morgen|middag|namiddag|nachmittag|avond|abend|nacht)s?${EDGE}`,
+  'giu',
 );
 
 /** "every week on Friday": the days of a week, right after it. */
@@ -127,7 +138,7 @@ function daysOf(names: string): WeekdayDto[] {
 function timeNear(
   before: string,
   after: string,
-  part: 'afternoon' | 'evening' | undefined,
+  part: 'afternoon' | 'evening' | 'tarde' | undefined,
 ): { hour: number; minute: number } | null {
   const clear = clearTime.exec(after);
   const plain = time.exec(after);
@@ -136,13 +147,16 @@ function timeNear(
     timeBefore.exec(before) ??
     (clear !== null && (plain === null || clear.index <= plain.index) ? clear : plain);
   if (found === null) return null;
-  const half = (found[3] ?? found[4])?.toLowerCase().charAt(0);
+  // "Uhr", "uur" and "h" say nothing about the half of the day.
+  const half = /^[ap]/iu.exec(found[3] ?? found[4] ?? '')?.[0].toLowerCase();
   const spoken = Number(found[1]);
   const minute = Number(found[2] ?? 0);
   // "every evening at 6" is 18:00, and "every night at 2" stays 2:00.
   const late =
     half === undefined &&
-    ((part === 'evening' && spoken > 4) || (part === 'afternoon' && spoken < 7));
+    ((part === 'evening' && spoken > 4) ||
+      (part === 'afternoon' && spoken < 7) ||
+      (part === 'tarde' && spoken > 0));
   const hour =
     (half === 'p' || late) && spoken < 12
       ? spoken + 12
@@ -160,7 +174,7 @@ function timesIn(text: string): { at: number; rhythm: Rhythm } | null {
   const [, , workday, morning, afternoon, evening, day, week, names] = found;
   const end = found.index + found[0].length;
   const inWeek = week === undefined ? null : daysOfWeek.exec(text.slice(end));
-  const named = names ?? found[12] ?? inWeek?.[1];
+  const named = names ?? found[9] ?? inWeek?.[1];
   const days =
     named !== undefined
       ? daysOf(named)
@@ -172,17 +186,22 @@ function timesIn(text: string): { at: number; rhythm: Rhythm } | null {
             ? [...WEEKDAYS]
             : [];
   if (days.length === 0) return null;
-  // The time stands near the day, in the same line.
-  const from = end + (inWeek?.[0].length ?? 0);
+  // The part of the day and the time stand near the day, in the same line.
+  let from = end + (inWeek?.[0].length ?? 0);
+  const next = partOfDay.exec(text.slice(from));
+  from += next?.[0].length ?? 0;
   const [after = ''] = text.slice(from, from + 90).split('\n');
   const before = text.slice(0, at).split('\n').at(-1) ?? '';
+  const late = evening ?? next?.[3];
   const part =
-    (evening ?? found[11]) !== undefined
-      ? 'evening'
-      : (afternoon ?? found[10]) !== undefined
+    late !== undefined
+      ? /^tarde/iu.test(late)
+        ? 'tarde'
+        : 'evening'
+      : (afternoon ?? next?.[2]) !== undefined
         ? 'afternoon'
         : undefined;
-  const usual = part === 'evening' ? EVENING : part === 'afternoon' ? AFTERNOON : MORNING;
+  const usual = part === undefined ? MORNING : part === 'afternoon' ? AFTERNOON : EVENING;
   const clock = timeNear(before, after, part) ?? { hour: usual, minute: 0 };
   return { at, rhythm: { days, ...clock } };
 }
@@ -210,7 +229,8 @@ export function startInText(words: string): BuildStart {
   const text = words
     .normalize('NFC')
     .replace(/[’‘]/gu, "'")
-    .replace(/[ \t\u00a0]+/gu, ' ');
+    .replace(/[ \t\u00a0]+/gu, ' ')
+    .replace(DAY_AND_PART, '$1 $2');
   const times = timesIn(text);
   const happens = eventIn(text);
   if (times !== null && (happens === null || times.at < happens.at))

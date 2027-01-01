@@ -38,6 +38,8 @@ it.each([
   ['Every evening at 6 list the arrivals', times(all, 18)],
   ['Every night at 2, make a copy', times(all, 2)],
   ['Every Friday afternoon at 4, write the report', times(['fri'], 16)],
+  ['Every weekday morning at 7 read my mails', times(work, 7)],
+  ['Every day in the evening, list the arrivals', times(all, 18)],
   // All days that are named.
   ['Every week on Fridays at 15:00, write the report', times(['fri'], 15)],
   ['Every week, on Tuesday and Friday, post something', times(['tue', 'fri'], 8)],
@@ -77,6 +79,7 @@ it.each([
   ['Zodra er een nieuwe mail binnenkomt, schrijf een antwoord', { kind: 'mail' }],
   ['Wanneer een factuur in de map komt, zet hem in de tabel', { kind: 'files' }],
   ['Op maandagen en donderdagen om 9:30 een overzicht', times(['mon', 'thu'], 9, 30)],
+  ['Elke vrijdagmiddag om 4 uur een overzicht', times(['fri'], 16)],
   ['Elke maandag tot vrijdag om 7 uur, lees het nieuws', times(work, 7)],
   // German
   ['Jeden Montag um 8 Uhr einen Bericht schreiben', times(['mon'], 8)],
@@ -86,6 +89,7 @@ it.each([
   ['Sobald eine neue Mail ankommt, eine Antwort entwerfen', { kind: 'mail' }],
   ['Wenn eine Rechnung im Ordner landet, trage sie ein', { kind: 'files' }],
   ['Montags und donnerstags um 9:30 etwas posten', times(['mon', 'thu'], 9, 30)],
+  ['Jeden Freitagabend die Kasse prüfen', times(['fri'], 18)],
   ['Jede Woche am Freitag um 15 Uhr den Bericht schreiben', times(['fri'], 15)],
   ['Wenn eine Rechnung per Mail kommt, trage sie ein', { kind: 'mail' }],
   // Spanish
@@ -95,6 +99,7 @@ it.each([
   ['Cuando llegue un correo nuevo, prepara una respuesta', { kind: 'mail' }],
   ['Cuando llega una factura a la carpeta, apúntala', { kind: 'files' }],
   ['Los lunes y jueves a las 9:30, publica algo', times(['mon', 'thu'], 9, 30)],
+  ['Todos los viernes por la tarde a las 4, escribe el resumen', times(['fri'], 16)],
   ['Cada semana los viernes a las 15:00, escribe el resumen', times(['fri'], 15)],
   ['Cuando llegue una factura por correo, apúntala', { kind: 'mail' }],
 ])('reads the start from “%s”', (text, start) => {
