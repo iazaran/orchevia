@@ -628,7 +628,7 @@ it('hands a goal or an idea to Workflows to draft', async () => {
   await user.click(screen.getByRole('button', { name: 'Step 7: Ready' }));
   await user.click(await screen.findByRole('button', { name: 'Build: Plan my week' }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
-  expect(useAppStore.getState().pendingIntent).toEqual({
+  expect(useAppStore.getState().pendingIntent).toMatchObject({
     kind: 'generate',
     goal: 'Plan my week',
   });

@@ -3,9 +3,10 @@ import { choiceTitle, findAppChoices } from '../lib/app-choices';
 import { startWithAction } from '../lib/app-start';
 import { mayEdit } from '../lib/backend';
 import { shown } from '../lib/language';
-import { similarStarts } from '../lib/similar';
+import { similarAssistants, similarStarts } from '../lib/similar';
 import { useAppStore } from '../store';
 import { BrandIcon } from './BrandIcon';
+import { Icon } from './Icon';
 import { useAppConnections } from './useAppConnections';
 
 /** How many ready actions show beside a task. */
@@ -41,12 +42,15 @@ export function FittingActions({ goal }: { goal: string }): React.JSX.Element | 
   );
 }
 
-/** What is already there for this goal, before an AI drafts something new. */
+/** What is already there for this goal, before an AI drafts something new. `work` is
+ * what the person said about their work. */
 export function SimilarStarts({
   goal,
+  work,
   onOpenWorkflow,
 }: {
   goal: string;
+  work?: readonly string[] | undefined;
   onOpenWorkflow: (id: string) => void;
 }): React.JSX.Element | null {
   const workflows = useAppStore((s) => s.workflows);
@@ -59,10 +63,26 @@ export function SimilarStarts({
     () => similarStarts(goal, workflows, [...own, ...builtin]),
     [goal, workflows, own, builtin],
   );
-  if (starts.length === 0) return null;
+  const assistants = useMemo(() => similarAssistants(goal, work), [goal, work]);
+  const setAssistantOpen = useAppStore((s) => s.setAssistantOpen);
+  if (starts.length + assistants.length === 0) return null;
   return (
     <div className="similar-starts">
       <span className="field-hint">Already there:</span>
+      {assistants.map((kind) => (
+        <button
+          key={kind.id}
+          type="button"
+          className="filter-chip"
+          title={shown(kind.about)}
+          onClick={() => {
+            setAssistantOpen(kind.id);
+            setView('assistants');
+          }}
+        >
+          <Icon name={kind.icon} size={14} /> Assistant: {shown(kind.name)}
+        </button>
+      ))}
       {starts.map(({ kind, id, name }) => (
         <button
           key={`${kind}-${id}`}

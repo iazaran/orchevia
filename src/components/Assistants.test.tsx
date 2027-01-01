@@ -126,14 +126,20 @@ it('asks for a job, and for an AI only when a job needs one', async () => {
   await user.click(card.getByRole('button', { name: 'Set it up' }));
   await user.click(button('Next'));
   expect(
-    screen.getByText('Set up an AI first, or choose only jobs that work without one.'),
+    screen.getByText('Connect an AI first, or choose only jobs that work without one.'),
   ).toBeInTheDocument();
+  // It is connected over this window, which then has its answer.
+  await user.click(button('Connect an AI'));
+  expect(useAppStore.getState().connectAiOpen).toBe(true);
+  act(() => useAppStore.setState({ profiles: [createDefaultProfile('codex')] }));
+  expect(screen.getByLabelText('AI that writes the drafts')).toHaveDisplayValue(/Codex/);
+  act(() => useAppStore.setState({ profiles: [] }));
   await user.click(screen.getByRole('checkbox', { name: /Invoices from mails/ }));
   await user.click(screen.getByRole('checkbox', { name: /Reminders for unpaid/ }));
   await user.click(button('Next'));
   expect(screen.getByText('Choose at least one job.')).toBeInTheDocument();
   await user.click(screen.getByRole('checkbox', { name: /Reminders for unpaid/ }));
-  expect(screen.queryByText(/No AI is set up yet/)).toBeNull();
+  expect(screen.queryByText(/No AI is connected yet/)).toBeNull();
   await user.click(button('Next'));
   expect(screen.getByLabelText('About your business')).toBeInTheDocument();
 });
@@ -193,12 +199,22 @@ describe('the page of one', () => {
     const { jobs } = await setUp();
     render(<AssistantsView />);
     const replies = within(await cardOf('Answers to guests'));
+    const view = useAppStore.getState().view;
+    // Both windows open over the page, and closing them leads back to it.
     await user.click(replies.getByRole('button', { name: /made-up examples/ }));
-    expect(useAppStore.getState()).toMatchObject({
-      view: 'workflows',
-      activeWorkflowId: jobs[0]?.workflowId,
-      pendingIntent: { kind: 'examples' },
+    const examples = screen.getByRole('dialog', {
+      name: 'Examples and tests · Answers to guests',
     });
+    await expectNoAxeViolations(examples);
+    await user.keyboard('{Escape}');
+    await user.click(replies.getByRole('button', { name: 'Do it now' }));
+    expect(
+      screen.getByRole('dialog', { name: 'Start run · Answers to guests' }),
+    ).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(useAppStore.getState().view).toBe(view);
+    expect(replies.getByRole('button', { name: 'Do it now' })).toHaveFocus();
     const more = async (name: string): Promise<void> => {
       await user.click(replies.getByRole('button', { name: /^More for/ }));
       await user.click(replies.getByRole('menuitem', { name }));
@@ -209,11 +225,34 @@ describe('the page of one', () => {
       workflowId: jobs[0]?.workflowId,
       watcher: { kind: 'newMail' },
     });
-    await more('Let it repeat');
+    // What it still needs stands on the card, and not in the menu as well.
+    await user.click(replies.getByRole('button', { name: /^More for/ }));
+    expect(replies.queryByRole('menuitem', { name: 'Let it repeat' })).toBeNull();
+    await user.keyboard('{Escape}');
+    await user.click(
+      replies.getByRole('button', { name: 'Connect mailbox: Answers to guests' }),
+    );
     expect(useAppStore.getState()).toMatchObject({
       view: 'automations',
       pendingAutomation: { kind: 'watcher', workflowId: jobs[0]?.workflowId },
     });
+  });
+
+  it('starts a job from its page and shows the run', async () => {
+    const user = userEvent.setup();
+    const { jobs } = await setUp('front-desk', ['guest-replies']);
+    render(<AssistantsView />);
+    const replies = within(await cardOf('Answers to guests'));
+    await user.click(replies.getByRole('button', { name: 'Do it now' }));
+    const window = within(screen.getByRole('dialog'));
+    for (const field of window.queryAllByRole('textbox'))
+      if (field.getAttribute('aria-required') === 'true')
+        await user.type(field, 'Is parking free?');
+    await user.click(window.getByRole('button', { name: 'Start run' }));
+    await waitFor(() => expect(useAppStore.getState().view).toBe('runs'));
+    const [run] = await backend.listRuns();
+    expect(run?.workflowId).toBe(jobs[0]?.workflowId);
+    expect(useAppStore.getState().activeRunId).toBe(run?.id);
   });
 
   it('finds the columns of a table and keeps the choice', async () => {
@@ -298,7 +337,10 @@ describe('the page of one', () => {
     await user.type(await open(), 'Who arrives tomorrow, all arrivals');
     await user.type(screen.getByLabelText(/Files that it may read/), '/work/list.txt');
     await user.click(screen.getByRole('button', { name: 'Use this job' }));
-    expect(useAppStore.getState().view).toBe('workflows');
+    // The job opens over the page, which still has the task when it is closed.
+    expect(
+      screen.getByRole('dialog', { name: 'Start run · Who arrives tomorrow' }),
+    ).toBeInTheDocument();
     page.unmount();
     render(<AssistantsView />);
     expect(await open()).toHaveValue('Who arrives tomorrow, all arrivals');

@@ -74,13 +74,13 @@ export function ChooseAi({
   onChange: (id: string) => void;
 }): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
-  const setWizardOpen = useAppStore((s) => s.setWizardOpen);
+  const setConnectAiOpen = useAppStore((s) => s.setConnectAiOpen);
   if (profiles.length === 0)
     return (
       <Notice inline variant="warn">
-        <p>No AI is set up yet. Jobs that work without an AI can start already.</p>
-        <button type="button" className="btn" onClick={() => setWizardOpen(true)}>
-          Set up an AI
+        <p>No AI is connected yet. Jobs that work without an AI can start already.</p>
+        <button type="button" className="btn" onClick={() => setConnectAiOpen(true)}>
+          Connect an AI
         </button>
       </Notice>
     );
@@ -136,14 +136,10 @@ export function AssistantSetUpWindow({
   const [business, setBusiness] = useState(before);
   const [extra, setExtra] = useState(view?.extra ?? '');
   // A single AI needs no question, and more than one is never guessed.
-  const [profile, setProfile] = useState(
-    view !== undefined && view.profile !== ''
-      ? view.profile
-      : profiles.length === 1
-        ? (profiles[0]?.id ?? '')
-        : '',
-  );
-  const typed = JSON.stringify([[...jobs].sort(), business, extra, profile]);
+  const [pickedAi, setProfile] = useState(view?.profile ?? '');
+  const profile =
+    pickedAi === '' && profiles.length === 1 ? (profiles[0]?.id ?? '') : pickedAi;
+  const typed = JSON.stringify([[...jobs].sort(), business, extra, pickedAi]);
   const [opened] = useState(typed);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -166,7 +162,7 @@ export function AssistantSetUpWindow({
     if (to > 0 && needsAi && !hasAi) {
       setError(
         profiles.length === 0
-          ? 'Set up an AI first, or choose only jobs that work without one.'
+          ? 'Connect an AI first, or choose only jobs that work without one.'
           : 'Choose the AI that writes the drafts.',
       );
       return;

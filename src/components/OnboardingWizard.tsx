@@ -86,9 +86,8 @@ const STEPS = [
 ] as const;
 
 type StepName = (typeof STEPS)[number];
-/** The steps that open by themselves, for who only wants that. */
+/** The step that opens by itself, for who only wants that. */
 export const WORK_STEP = STEPS.indexOf('Your work');
-export const AI_STEP = STEPS.indexOf('Your AI');
 
 /** Each step's question, the heading people read first. */
 const STEP_TITLES: Record<StepName, string> = {
@@ -133,7 +132,7 @@ function toggled(items: readonly string[], id: string): string[] {
 }
 
 /** The CLI a subscription signs in to, as setup explains it. */
-function subscriptionCli(
+export function subscriptionCli(
   sub: AiSubscription,
   system: System | null = null,
 ): {
@@ -355,7 +354,11 @@ function WorkStep({
 // ------------------------------------------------------------------ Your AI
 
 /** An AI service with a key, or a model that already runs here. */
-function ConnectAi(): React.JSX.Element {
+function ConnectAi({
+  onConnected,
+}: {
+  onConnected?: ((name: string) => void) | undefined;
+}): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
   const refreshProfiles = useAppStore((s) => s.refreshProfiles);
   const [local, setLocal] = useState<LocalAi[]>([]);
@@ -387,7 +390,10 @@ function ConnectAi(): React.JSX.Element {
     void getBackend()
       .saveAgentProfile(profile)
       .then(() => refreshProfiles())
-      .then(() => setEditing(null))
+      .then(() => {
+        setEditing(null);
+        onConnected?.(profile.name);
+      })
       .catch((err: unknown) => setError(errorMessage(err)))
       .finally(() => setSaving(false));
   };
@@ -448,12 +454,18 @@ function ConnectAi(): React.JSX.Element {
   );
 }
 
-function AiStep({
+export function AiStep({
   chosen,
   onChange,
+  alone,
 }: {
   chosen: string[];
   onChange: (next: string[]) => void;
+  /** Its own window, without the steps of setup before and after it. */
+  alone?: {
+    isConnected: (sub: AiSubscription) => boolean;
+    onConnected: (name: string) => void;
+  };
 }): React.JSX.Element {
   const tools = useAppStore((s) => s.tools);
   const refreshTools = useAppStore((s) => s.refreshTools);
@@ -515,11 +527,18 @@ function AiStep({
   return (
     <>
       <div className="wizard-explain">
-        <p>
-          Choose a tool to see how to install it. Orchevia uses a small program of the AI
-          on your computer. What is found here is selected for you. You can change this or
-          skip ahead.
-        </p>
+        {alone === undefined ? (
+          <p>
+            Choose a tool to see how to install it. Orchevia uses a small program of the
+            AI on your computer. What is found here is selected for you. You can change
+            this or skip ahead.
+          </p>
+        ) : (
+          <p>
+            Choose the AI that you have already. Orchevia uses a small program of it on
+            your computer. When it is not here yet, you see how to install it.
+          </p>
+        )}
         <button
           type="button"
           className="btn btn-ghost btn-inline"
@@ -595,20 +614,15 @@ function AiStep({
                 <strong>{sub.label}</strong>
                 <span>{sub.plans}</span>
               </span>
-              {ready && <span className="status-pill status-succeeded">Found</span>}
+              {ready && (
+                <span className="status-pill status-succeeded">
+                  {alone?.isConnected(sub) === true ? 'Connected' : 'Found'}
+                </span>
+              )}
             </button>
           );
         })}
       </div>
-
-      <ConnectAi />
-
-      {chosen.length === 0 && !connected && (
-        <p className="field-hint">
-          No AI yet? You can try the First Workflow on the Ready step and add a tool later
-          in Settings → AI agents.
-        </p>
-      )}
 
       {status && (
         <p role="status" className="field-hint">
@@ -672,7 +686,11 @@ function AiStep({
                     <li>{rich(install)}</li>
                   )}
                   <li>{rich(cli.signIn)}</li>
-                  <li>Come back here and choose Check again.</li>
+                  <li>
+                    {alone === undefined
+                      ? 'Come back here and choose Check again.'
+                      : 'Come back here and choose Connect.'}
+                  </li>
                 </ol>
               )}
               {login && (
@@ -688,9 +706,11 @@ function AiStep({
       </div>
 
       <div className="wizard-row">
-        <button className="btn" disabled={checking} onClick={recheck}>
-          {checking ? 'Checking…' : 'Check again'}
-        </button>
+        {alone === undefined && (
+          <button className="btn" disabled={checking} onClick={recheck}>
+            {checking ? 'Checking…' : 'Check again'}
+          </button>
+        )}
         <button
           className="btn btn-ghost"
           onClick={() => {
@@ -702,6 +722,15 @@ function AiStep({
           Step-by-step guide
         </button>
       </div>
+
+      <ConnectAi onConnected={alone?.onConnected} />
+
+      {chosen.length === 0 && !connected && alone === undefined && (
+        <p className="field-hint">
+          No AI yet? You can try the First Workflow on the Ready step and add a tool later
+          in Settings → AI agents.
+        </p>
+      )}
     </>
   );
 }

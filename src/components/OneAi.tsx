@@ -41,6 +41,7 @@ export function OneAi({
         className="input"
         value={used.length === 1 ? used[0] : several ? 'several' : ''}
         disabled={disabled}
+        aria-required
         onChange={(event) => onChoose(helpersOf(event.target.value, roles, profiles))}
       >
         {several ? (

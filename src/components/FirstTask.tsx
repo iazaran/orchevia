@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { readerProfile, readerTools, type ReaderAdapter } from '../lib/first-result';
@@ -14,14 +14,13 @@ import {
 import { nameOf, taskWorkflow } from '../lib/repeated-work';
 import { firstTasks, type TaskDrafts } from '../lib/role-examples';
 import { useSimple } from '../lib/ui-mode';
-import { ChooseView } from './ModeSwitch';
 import { TryExampleButton } from './TryExample';
 import type { Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
+import { FormError, useSubmitValidation } from './FormValidation';
 import { Icon } from './Icon';
 import { LookoutOffer } from './LookoutCards';
 import { Notice } from './Notice';
-import { AI_STEP } from './OnboardingWizard';
 import { Segmented } from './Segmented';
 
 type TitleRef = React.RefObject<HTMLHeadingElement | null>;
@@ -31,6 +30,19 @@ export interface StartedTask {
   definition: Workflow;
   adapter: ReaderAdapter;
 }
+
+/** What most people find themselves in. The others are one click away. */
+const QUICK = [
+  'office',
+  'localBusiness',
+  'hospitality',
+  'sales',
+  'accounting',
+  'founder',
+  'creator',
+  'developer',
+  'other',
+];
 
 /** The first question: everything after it fits the answer. */
 export function WhatYouDo({
@@ -47,15 +59,18 @@ export function WhatYouDo({
   const [roles, setRoles] = useState<readonly string[]>(profile?.roles ?? []);
   const simple = useSimple();
   const [all, setAll] = useState(false);
-  const quick = ['office', 'localBusiness', 'sales', 'founder', 'developer', 'other'];
-  const choices =
-    !simple || all
-      ? WORK_ROLES
-      : WORK_ROLES.filter(({ id }) => roles.includes(id) || quick.includes(id)).sort(
-          (a, b) => quick.indexOf(a.id) - quick.indexOf(b.id),
-        );
+  // The ones most people need stay in front, also in the whole list.
+  const place = (id: string): number =>
+    QUICK.includes(id) ? QUICK.indexOf(id) : QUICK.length;
+  const choices = [...WORK_ROLES]
+    .filter(({ id }) => !simple || all || roles.includes(id) || QUICK.includes(id))
+    .sort((a, b) => place(a.id) - place(b.id));
+  const body = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const answer = useSubmitValidation(
+    roles.length > 0 ? [] : ['Choose at least one kind of work, or skip this for now.'],
+  );
   const save = (then: (now: PersonalProfile) => void): void => {
     setBusy(true);
     const now = { ...(profile ?? EMPTY_PROFILE), roles: [...roles] };
@@ -77,50 +92,23 @@ export function WhatYouDo({
           Welcome to Orchevia
         </h2>
       </div>
-      <div className="modal-body">
-        <ChooseView />
-        <div className="wizard-example">
-          <Icon name="sparkle" size={20} />
-          <div>
-            <strong>See it work without AI</strong>
-            <p className="field-hint">
-              Find late invoices and draft reminders using made-up data. Nothing is sent.
-            </p>
-          </div>
-          <TryExampleButton
-            beforeUse={(open) => {
-              if (roles.length === 0) onSkip(open);
-              else save(() => onSkip(open));
-            }}
-            disabled={busy}
-          />
-        </div>
+      <div className="modal-body" ref={body}>
         <p className="wizard-lead">
-          Pick up to {MAX_ROLES} kinds of work for examples that fit you. You can skip
-          this.
+          What is your work? Pick up to {MAX_ROLES} kinds for examples that fit you.
         </p>
-        {simple && (
-          <button
-            type="button"
-            className="btn btn-ghost"
-            aria-expanded={all}
-            aria-controls="welcome-roles"
-            onClick={() => setAll(!all)}
-          >
-            {all ? 'Show fewer' : 'Show all kinds of work'}
-          </button>
-        )}
         <div
           className="first-work"
           id="welcome-roles"
           role="group"
           aria-label="Kinds of work"
+          data-needs={roles.length === 0 ? `welcome-${choices[0]?.id ?? ''}` : undefined}
         >
           {choices.map((role) => {
             const on = roles.includes(role.id);
             return (
               <button
                 key={role.id}
+                id={`welcome-${role.id}`}
                 type="button"
                 className="first-work-choice"
                 aria-pressed={on}
@@ -137,14 +125,42 @@ export function WhatYouDo({
             );
           })}
         </div>
+        {simple && (
+          <button
+            type="button"
+            className="btn btn-ghost first-work-more"
+            aria-expanded={all}
+            aria-controls="welcome-roles"
+            onClick={() => setAll(!all)}
+          >
+            {all ? 'Show fewer' : 'Show all kinds of work'}
+          </button>
+        )}
+        <div className="wizard-example">
+          <Icon name="sparkle" size={20} />
+          <div>
+            <strong>See it work without AI</strong>
+            <p className="field-hint">
+              Find late invoices and draft reminders using made-up data. Nothing is sent.
+            </p>
+          </div>
+          <TryExampleButton
+            beforeUse={(open) => {
+              if (roles.length === 0) onSkip(open);
+              else save(() => onSkip(open));
+            }}
+            disabled={busy}
+          />
+        </div>
         {error !== null && <Notice variant="error">{error}</Notice>}
       </div>
       <div className="modal-footer wizard-nav">
+        <FormError error={answer.error} />
         <button
           type="button"
           className="btn btn-primary"
-          disabled={roles.length === 0 || busy}
-          onClick={() => save(onNext)}
+          disabled={busy}
+          onClick={() => answer.attempt(() => save(onNext), body.current)}
         >
           Show me what it can do
         </button>
@@ -191,7 +207,9 @@ export function FirstTask({
   const refreshTools = useAppStore((s) => s.refreshTools);
   const setLookout = useAppStore((s) => s.setLookout);
   const setDemo = useAppStore((s) => s.setDemo);
-  const setWizardOpen = useAppStore((s) => s.setWizardOpen);
+  const setConnectAiOpen = useAppStore((s) => s.setConnectAiOpen);
+  // Any of them does a task on Home. Here only those do that change nothing.
+  const connected = useAppStore((s) => s.profiles.length > 0);
   const tasks = firstTasks(profile);
   const at = Math.max(
     0,
@@ -306,6 +324,27 @@ export function FirstTask({
               and cannot change anything on your computer.
             </p>
           </div>
+        ) : connected ? (
+          <div className="first-task-none">
+            <p role="status">
+              Your AI is connected. It does this task on Home, with the text that you have
+              here.
+            </p>
+            <div className="step-row">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  onSkip(() => {
+                    const { homeTask, setHomeTask } = useAppStore.getState();
+                    if (homeTask.trim() === '') setHomeTask(text);
+                  });
+                }}
+              >
+                Go on at Home
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="first-task-none">
             <p role="status">
@@ -318,11 +357,7 @@ export function FirstTask({
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => {
-                    onSkip(() => {
-                      setWizardOpen(true, AI_STEP);
-                    });
-                  }}
+                  onClick={() => setConnectAiOpen(true)}
                 >
                   Connect an AI
                 </button>

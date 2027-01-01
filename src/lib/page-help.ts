@@ -108,7 +108,7 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       },
       {
         want: 'Let a job repeat',
-        how: 'Choose Let it repeat next to the job when its results are good. Pause all jobs stops everything at once.',
+        how: 'Choose Let it repeat next to the job when its results are good. A job for your mails asks for the mailbox first. Pause all jobs stops everything at once.',
       },
     ],
     note: 'An assistant prepares. It sends nothing, pays nothing and decides nothing by itself.',

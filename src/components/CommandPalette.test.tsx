@@ -92,7 +92,7 @@ it('drafts a workflow from the same text', () => {
     target: { value: 'Collect the news of my town' },
   });
   fireEvent.click(screen.getByRole('option', { name: /Build with AI/ }));
-  expect(useAppStore.getState().pendingIntent).toEqual({
+  expect(useAppStore.getState().pendingIntent).toMatchObject({
     kind: 'generate',
     goal: 'Collect the news of my town',
   });

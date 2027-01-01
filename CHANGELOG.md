@@ -9,6 +9,14 @@ All notable changes are recorded here, following
 ### Added
 
 - **Build with AI** is the new name for drafting a whole workflow, and it has its own amber and pink button on Home, in Workflows and in Templates. Describe your work in your own words. Your AI builds the steps, and you check them before anything runs. It is there in Simple and in Advanced.
+- **Two-way messages** with Slack, WhatsApp, Telegram, Discord and Microsoft Teams. Connect a service in **Settings → Apps → Messages**, and a message of a customer starts a workflow. The answer goes back into the same chat or thread, with a file if you like.
+  - **Inbox → Conversations** has every conversation with its history. Answer there yourself, hand a conversation over to you and give it back to the workflow.
+  - Three ready workflows: **Answer Customer Messages**, **Requests from Messages into a Table** and **Reply When We Are Closed**. The first one shows you each answer before it goes out, until you let it answer by itself. Everything that your facts do not say, complaints and refunds come to you.
+  - **Build with AI** understands "when a customer writes on WhatsApp, answer from our price list".
+  - Slack, Telegram, Discord and WhatsApp with Twilio need no public address. WhatsApp straight from Meta and Teams send messages to an address on the internet. Orchevia sets up a small receiver for them in your own free Cloudflare account.
+  - Messages that came while the computer was off are fetched when it is back. Each message starts one run, also after a crash. Messages of bots start nothing, and after 12 automatic answers within an hour a person takes over.
+  - This was tested with local stand-ins for the services, not with real accounts. Look at the first messages yourself.
+- `{{run.time}}` and `{{run.weekday}}` are the time and the day on which a run started, and a condition can compare with an answer from the start form, such as `{{input.closes}}`. So a workflow can act outside your opening hours.
 - No idea what to write? **Help me describe it** shows ideas for your kind of work and sentences to add, such as "Ask me before you send anything".
 - **When does it start?** follows your words: "every Monday at 9" or "when an invoice arrives in a folder" is recognized, in all five languages. After the draft, **Set up the start** opens the schedule or the watcher already filled in. Nothing starts by itself before you save it there.
 - When the company behind a model stops it, Home and the AI itself say so, with the day and the source. Examples are Claude Opus 4.5 on 22 January 2027, and GPT-4o and GPT-4.1 in the OpenAI API on 14 January 2027. Where the company names one replacement, one click switches the AI to it. A step that fails because its model is gone says that too.
@@ -16,6 +24,10 @@ All notable changes are recorded here, following
 - Is the answer to a task from Home almost right? Write below it what should be different, such as "shorter" or "in French", and choose **Do it again with this change**. The same AI gets your task, its files, this answer and your words, and gives a whole new answer in a run of its own. The first answer stays, and you can change the new one again. Only one change at a time works in the folder of a task. This was tested with stand-ins for the AI.
 - When something works differently for people who already use Orchevia, a bar at the top says so until you close it.
 - A finished run has **Run again**, with the answers from last time filled in, and **Change how it works**, which opens its workflow.
+- **Connect an AI** now opens one small window over the page where you are, and closes again when it is done. Nothing you wrote or chose is lost. Every place that used to say "Set up an AI", "Add an AI" or "Find an AI" uses these words now.
+- On the page of an assistant, **Connect mailbox**, **Choose the folder** and **Choose** show at once what a job still needs. Before, the mailbox was hidden under More.
+- Home names the assistants that already do what you write, beside your own workflows and templates.
+- The search in Templates also knows everyday words, in all five languages: "scan", "papers" or "invoices folder" finds **A Table from New Documents**.
 
 ### Changed
 
@@ -38,9 +50,19 @@ All notable changes are recorded here, following
 - The number beside the Inbox also counts each run that waits for you. **Sent and changed** is in the Inbox on a phone too, as on the computer.
 - Quiet buttons have a visible border in the light theme, and numbers and symbols that were too pale there are easier to read.
 - **Let it repeat** is gone below a task that you gave to an assistant. It made a workflow that could never start. Let the jobs of an assistant repeat from its own page.
+- Home is shorter. Each thing stands there once: **Your shortcuts** is now part of **Your workflows**, and what is empty is left out while you begin. What waits for your answer stands above everything else, and "1 waiting for you" opens it.
+- The welcome screen asks one thing: what your work is. Simple or Advanced is a choice in the sidebar, as before.
+- **Try an example** in **Get set up** opens the example with made-up invoices at once. The amounts are written as in your language.
+- **Do it now** and **Try it with made-up examples** stay on the page of the assistant. Closing them brings you back to it.
+- The menu of a workflow has one entry for examples, **Examples and tests**. **Share with examples** is inside it. In Simple, **Samples…** is under **Show all**.
+- In a draft, the steps come before how long the AI took. A step that sends something without an AI is now described as "uses no AI. It sends or fetches something outside this computer".
 
 ### Fixed
 
+- Closing **Build with AI** brings you back to the page where you opened it. On Home, your text is in the box again.
+- The setup of a template no longer has a dimmed button without a reason. It says what is missing and goes there.
+- The search box in Templates stays in its place while you type.
+- The fact check understands a price list. "A puncture costs 12 EUR" has a source when the same text also says what a repair costs, and a price that belongs to something else is now pointed out. "Open on Saturday" has a source when your opening hours say so.
 - A quoted message in a report looks like a quote, without a `>` sign before every line. A quote of one paragraph in a reply without other formatting keeps its signs, because logs have such lines too.
 - Bold names of files and commands in a report no longer show their stars.
 - A plain web address in a formatted report can be clicked. An address with a user name or a password stays text, also when the password is hidden.

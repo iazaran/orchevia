@@ -57,7 +57,7 @@ export const FOLDER = {
 
 export const AIS = {
   tab: 'AI agents',
-  add: '+ Add an AI',
+  add: '+ Connect an AI',
   which: 'AI',
   work: 'Kind of work',
   save: 'Save AI',

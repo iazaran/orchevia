@@ -1036,7 +1036,6 @@ export function NodeInspector(): React.JSX.Element | null {
   const selectNode = useAppStore((s) => s.selectNode);
   const updateActiveWorkflow = useAppStore((s) => s.updateActiveWorkflow);
   const profiles = useAppStore((s) => s.profiles);
-  const setView = useAppStore((s) => s.setView);
   const servers = useAppStore((s) => s.mcpServers);
   const forAll = useAppStore((s) => s.privacy.forAll);
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
@@ -2025,7 +2024,7 @@ export function NodeInspector(): React.JSX.Element | null {
               <button
                 type="button"
                 className="btn btn-inline"
-                onClick={() => setView('agents')}
+                onClick={() => useAppStore.getState().setConnectAiOpen(true)}
               >
                 Connect an AI
               </button>

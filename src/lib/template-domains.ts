@@ -2,9 +2,12 @@
  * Template domains (v0.4.0): the kinds of work templates do, for the
  * Templates filter, the Home use-case tiles and what a template needs.
  */
+import { ASSISTANTS } from './assistants';
 import { findable } from './language';
 import type { WorkflowTemplate } from './generation';
+import { isFiller } from './similar';
 import { sourceNames } from './template-source';
+import moreWords from './template-words.json';
 import type { ToolStatus, WorkflowNode } from './workflow';
 
 export type TemplateDomain =
@@ -90,12 +93,37 @@ export function domainLabel(domain: TemplateDomain): string {
   return TEMPLATE_DOMAINS.find((d) => d.id === domain)?.label ?? 'Other';
 }
 
-/** Case-insensitive match on name, description, category and input labels. */
+/** Other words that people use for what a built-in template does, in each language of
+ * the app: those of `template-words.json` and of the assistants that do the same job. */
+const SEARCH_WORDS = new Map<string, string>(Object.entries(moreWords));
+for (const { template, words } of ASSISTANTS.flatMap(({ jobs }) => jobs))
+  SEARCH_WORDS.set(template, `${SEARCH_WORDS.get(template) ?? ''} ${words}`);
+
+/** What somebody looks for. “my” and “the” only count when there is nothing else. */
+function searchWords(query: string): string[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const real = words.filter((word) => !isFiller(word));
+  return real.length > 0 ? real : words;
+}
+
+/** Also finds “scan” for “scans”. */
+const has = (text: string, word: string): boolean =>
+  text.includes(word) ||
+  (word.length > 4 && word.endsWith('s') && text.includes(word.slice(0, -1)));
+
+/** Whether the name alone has every word: such templates come first. */
+export function nameMatches(template: WorkflowTemplate, query: string): boolean {
+  const name = findable(template.name).toLowerCase();
+  return searchWords(query).every((word) => has(name, word));
+}
+
+/** Case-insensitive match on name, description, category, input labels and the other
+ * words for the same work. */
 export function matchesTemplateSearch(
   template: WorkflowTemplate,
   query: string,
 ): boolean {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = searchWords(query);
   if (words.length === 0) return true;
   const haystack = [
     template.name,
@@ -106,9 +134,10 @@ export function matchesTemplateSearch(
     ...sourceNames(template),
   ]
     .map(findable)
+    .concat(SEARCH_WORDS.get(template.id) ?? '')
     .join(' ')
     .toLowerCase();
-  return words.every((word) => haystack.includes(word));
+  return words.every((word) => has(haystack, word));
 }
 
 export interface TemplateNeed {

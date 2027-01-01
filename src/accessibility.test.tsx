@@ -545,18 +545,18 @@ describe('Agents view', () => {
     await emptyBackend();
     const user = await renderView(<AgentsView />);
     await expectNoAxeViolations();
-    const opener = screen.getByRole('button', { name: '+ Add an AI' });
+    const opener = screen.getByRole('button', { name: '+ Connect an AI' });
     const picker = screen.getByLabelText('AI to add');
     for (const [kind, title] of [
-      ['custom', 'Add an AI'],
+      ['custom', 'Connect an AI'],
       ['direct', 'Connect an AI'],
     ] as const) {
       await user.selectOptions(picker, kind);
       await user.click(opener);
-      const dialog = screen.getByRole('dialog', { name: 'Add an AI' });
+      const dialog = screen.getByRole('dialog', { name: 'Connect an AI' });
       expect(within(dialog).getByRole('heading', { name: title })).toBeVisible();
       await user.keyboard('{Escape}');
-      await checkDialog(user, opener, 'Add an AI');
+      await checkDialog(user, opener, 'Connect an AI');
     }
   });
 

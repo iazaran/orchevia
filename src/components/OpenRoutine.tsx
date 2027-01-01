@@ -136,7 +136,6 @@ function Connect({
   onClose: () => void;
 }): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
-  const setView = useAppStore((s) => s.setView);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const file = opened.workflow;
@@ -189,12 +188,9 @@ function Connect({
           <button
             type="button"
             className="btn btn-inline"
-            onClick={() => {
-              onClose();
-              setView('agents');
-            }}
+            onClick={() => useAppStore.getState().setConnectAiOpen(true)}
           >
-            Add an AI
+            Connect an AI
           </button>
         </p>
       )}

@@ -84,7 +84,15 @@ export interface UiNotice {
 }
 
 export type WorkflowIntent =
-  | { kind: 'generate'; goal: string; profileId?: string }
+  | {
+      kind: 'generate';
+      goal: string;
+      profileId?: string;
+      /** What Home adds to the text of its box, when the goal is from there. */
+      homeNote?: string;
+      /** Filled in here: the page to go back to when nothing is built. */
+      from?: { view: View; templateQuery: string };
+    }
   /** Ask an AI what to change so that a failed run works. */
   | { kind: 'repair'; workflowId: string; runId: string }
   | { kind: 'run' }
@@ -284,6 +292,9 @@ interface AppState {
   /** The step of setup that opens first. */
   wizardFrom: number;
   setWizardOpen: (open: boolean, from?: number) => void;
+  /** The window that connects an AI. It opens over what needs one, which stays. */
+  connectAiOpen: boolean;
+  setConnectAiOpen: (open: boolean) => void;
   /** The dialog that looks for work the person repeats. */
   repeatsOpen: boolean;
   setRepeatsOpen: (open: boolean) => void;
@@ -632,7 +643,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
       get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
       return;
     }
-    set({ pendingIntent });
+    const { view, templateQuery } = get();
+    set({
+      pendingIntent:
+        pendingIntent?.kind === 'generate' && view !== 'workflows'
+          ? { ...pendingIntent, from: { view, templateQuery } }
+          : pendingIntent,
+    });
   },
   firstResultOpen: false,
   setFirstResultOpen: (firstResultOpen) => {
@@ -642,6 +659,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
   wizardFrom: 0,
   setWizardOpen: (wizardOpen, wizardFrom = 0) => {
     set({ wizardOpen: wizardOpen && mayEdit(), wizardFrom });
+  },
+  connectAiOpen: false,
+  setConnectAiOpen: (connectAiOpen) => {
+    if (connectAiOpen && !mayEdit())
+      get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
+    else set({ connectAiOpen });
   },
   repeatsOpen: false,
   setRepeatsOpen: (repeatsOpen) => {

@@ -11026,3 +11026,75 @@ textarea.textarea,
 .usage-more-filters[open] > summary {
   margin-bottom: 12px;
 }
+
+/* Home, assistants and building (1.5.0) */
+.home-pulse-item:has(> button) {
+  padding: 0;
+}
+.home-pulse-item > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.home-pulse-item:has(> button:hover) {
+  border-color: var(--accent);
+  color: var(--text-0);
+}
+.home-pulse-item > button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.similar-starts .filter-chip:has(> .icon, > svg) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-align: start;
+}
+.home-kinds-fold > summary {
+  width: fit-content;
+  padding-block: 6px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.home-kinds-fold > summary > h2 {
+  display: inline;
+}
+.home-kinds-fold[open] > summary {
+  margin-bottom: 8px;
+}
+.home-simple .home-workflow {
+  grid-template-areas:
+    'name keep'
+    'meta run'
+    'last run';
+  padding-block: 12px;
+}
+/* Without the picture there is no corner for it: it has a place of its own. */
+.home-simple .home-workflow > .home-keep {
+  position: static;
+  grid-area: keep;
+  justify-self: end;
+}
+.first-work-more {
+  margin-block: 6px 0;
+}
+.first-work ~ .wizard-example {
+  margin-block: 16px 12px;
+}
+@media (pointer: coarse) {
+  .home-pulse-item > button,
+  .home-kinds-fold > summary {
+    min-height: 44px;
+  }
+  .home-kinds-fold > summary {
+    align-content: center;
+  }
+}

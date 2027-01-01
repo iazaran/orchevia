@@ -28,14 +28,14 @@ The Linux files need an x86_64 (Intel or AMD) processor. They are built on Ubunt
 
 ## See a first result
 
-Start with **Simple** or choose **Advanced** on the welcome screen. You can change
-this [at any time](#simple-and-advanced). **Try an example** shows how Orchevia
-finds overdue invoices and writes reminders using made-up data. It needs no AI or
-account and sends nothing. Close the example to return to your choices.
+The welcome screen asks what your work is. Choose up to three kinds for examples that
+fit you, or **Skip** to go straight to Home. **Show all kinds of work** reveals the full
+list. **Try an example** shows how Orchevia finds overdue invoices and writes reminders
+using made-up data. It needs no AI or account and sends nothing. Close the example to
+return to your choices.
 
-Choose up to three kinds of work for examples that fit you, or **Skip** to go
-straight to Home. **Show all kinds of work** reveals the full list. Selecting
-Developer or any other role keeps your chosen view.
+Orchevia begins in the **Simple** view, whatever work you choose. **Advanced** is at the
+top of the sidebar, and you can change this [at any time](#simple-and-advanced).
 
 **Show me what it can do** offers a few tasks from your work, such as an
 answer to a guest or a reminder for an open invoice. Choose one: a made-up text is
@@ -43,8 +43,8 @@ already there, or paste your own. **Do it now** runs it once with your AI, which
 gets that text. You read the result on the same screen. Nothing runs before you choose
 the button.
 
-No AI yet? **Connect an AI** opens the setup, and **These work without an AI** names
-what you can do at once.
+No AI yet? **Connect an AI** opens a window for it over the page where you are, and what
+you wrote stays. **These work without an AI** names what you can do at once.
 
 **Look at a folder or this computer** offers a ready sample instead. **What will run**
 names the workflow, the tool, the folder and what it may do.
@@ -71,8 +71,8 @@ names the workflow, the tool, the folder and what it may do.
 
 ## Try an example with made-up invoices
 
-**Try an example** is on **Home** until you have a run of your own, and always on the page
-**Templates**. It needs no AI, no account and no app. Orchevia goes through five made-up invoices with
+**Try an example** is on the welcome screen, on **Home** until you have a run of your own, and
+always on the page **Templates**. It needs no AI, no account and no app. Orchevia goes through five made-up invoices with
 fixed rules and shows at once what came of it: two reminders are ready, one invoice needs a due date,
 and nothing was sent.
 
@@ -378,7 +378,7 @@ choose **Look again** in Settings → AI agents or Settings → Tools & folders.
 is still not found, enter its full path in the form of that AI.
 
 In **Settings → AI agents**, search for your CLI. Choose **Use this AI** for
-the first one or **Add another** for another kind of work. Use **Find an AI to
+the first one or **Add another** for another kind of work. Use **AIs you can
 install** if the program is missing. **Plan & usage** opens its billing settings.
 Leave the model blank for the CLI default or choose one your account supports.
 [Profile speed](./agents.md#profile-speed) is separate from reasoning effort.
@@ -404,7 +404,7 @@ such as every use of one program or app. See
 
 More CLIs (GitHub Copilot CLI, Cursor CLI, Qwen Code, Amp, Aider, Goose, Kiro CLI,
 Ollama for local models, LLM, Crush, Factory Droid, Mistral Vibe, Kimi Code, Grok
-Build, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available in **Settings → AI agents** under **Find an AI to install**. Profiles are named for
+Build, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available in **Settings → AI agents** under **AIs you can install**. Profiles are named for
 the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
 and any step can use any of them.
 
@@ -426,8 +426,9 @@ while Orchevia is running. Adding a GitHub repository contacts GitHub through
 
 ## Make your first development flow
 
-Choose **More → Samples… → Plan → Implement → Review**. Assign profiles, set your
-repository directory, and read every prompt before running. Use a sequence such as:
+Choose **More → Samples… → Plan → Implement → Review**. In the Simple view, **Samples…** is
+under **Show all** in that menu. Assign profiles, set your repository directory, and read
+every prompt before running. Use a sequence such as:
 
 ```text
 Start → Plan → Approval → Implement → Command: project tests → Review → End
@@ -519,14 +520,14 @@ The preview also says how many steps ask an AI each time the workflow runs, for 
 this from the steps, whatever the AI wrote about them. It names the steps that can ask more
 than once: for each entry of a list, in each round, or because another AI checks the answer.
 “No AI is needed to run it” does not mean that nothing leaves your computer, so the preview
-also names the steps that send or fetch something without an AI.
+also names the steps that use no AI and still send or fetch something.
 
 Follow context preparation, connected app checks, the CLI wait and draft
 validation in the footer. A quiet CLI may still be working. **Cancel generation**
 stops the request and keeps your text, inputs and folder. Choose **Build it** again to retry.
 When a new try fails, the draft from before stays. What you wrote is still there when
 you come back from Settings. Closing the window with a finished draft in it asks first.
-Expand **Generation timing** to compare stages and attempts. Times measure
+Expand **How long the AI took** to compare stages and attempts. Times measure
 what the app observed, including transport and CLI startup.
 
 The CLI drafts a proposal. Orchevia validates and compiles it into an editable
@@ -619,10 +620,14 @@ marks the place on the page.
 
 ## Your own Home
 
-**Home** begins with what waits for you, then **Your shortcuts**: workflows that you
-run often, on this day of the week or that you kept yourself. The bookmark on a
-workflow keeps it at the top, and a second click ends that. Orchevia counts this
-only on your computer.
+**Home** begins with what waits for you, then the box for what you want done. When a
+template, a workflow of yours or an assistant already does what you write, it stands
+below the box. **Build with AI** opens over Home. Close it, and your text is back in
+the box.
+
+**Your workflows** begins with the ones that you kept, and after them those that you run
+often or on this day of the week. The bookmark on a workflow keeps it at the top, and a
+second click ends that. Orchevia counts this only on your computer.
 
 ## On a phone
 
@@ -650,7 +655,7 @@ has Build with AI, Undo, Rehearse, New workflow and Refine.
   reviewers, and **Save playbook**. Build with AI and Refine then use your real
   commands. Suggestions require acceptance. Promote a command from a successful
   run explicitly; full logs are not copied into the playbook.
-- **Workflows → More → Share with examples** makes one file for somebody else, with made-up
+- **Workflows → More → Examples and tests → Share with examples** makes one file for somebody else, with made-up
   examples that they can try before they connect anything. See
   [share a workflow that shows that it works](./share-a-routine.md).
 - **Workflows → More → Import / Export** moves a workflow to or from **n8n**, with a

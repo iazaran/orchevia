@@ -32,6 +32,7 @@ function AppConnectionOf({
       account={chosen.account}
       connections={connections}
       reload={reload}
+      required
       onChange={(account) => onChange({ app: from.app, account })}
     />
   );

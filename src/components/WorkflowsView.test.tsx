@@ -2,6 +2,8 @@ import { codexTool } from '../test/cli-models';
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { openBuilder } from './BuildWithAi';
+import { HomeView } from './HomeView';
 import { WorkflowsView } from './WorkflowsView';
 import { ConfirmHost } from './ConfirmDialog';
 import { __setMockBackendForTests } from '../lib/backend';
@@ -458,10 +460,42 @@ it('keeps a typed request while another page is open, until it became a workflow
   expect(screen.getByLabelText(goal)).toHaveValue('Draft a plan');
   const dialog = screen.getByRole('dialog', { name: 'Build with AI' });
   await user.click(within(dialog).getByRole('button', { name: '✦ Build it' }));
-  await user.click(await within(dialog).findByRole('button', { name: 'Use this draft' }));
+  const use = await within(dialog).findByRole('button', { name: 'Use this draft' });
+  // How long it took is for the curious: below the steps and everything to check.
+  const timing = within(dialog).getByText('How long the AI took');
+  expect(
+    within(dialog)
+      .getByText(/^Steps \(/)
+      .compareDocumentPosition(timing),
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  await user.click(use);
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await openNew();
   expect(screen.getByLabelText(goal)).toHaveValue('');
+});
+
+it('has one entry for the examples of a workflow, which also shares them', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  setUiMode('simple');
+  const user = userEvent.setup();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Answers'));
+  useAppStore.setState({ workflows: [stored], activeWorkflowId: stored.id });
+  render(<WorkflowsView />);
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  const names = screen.getAllByRole('menuitem').map((item) => item.textContent);
+  expect(names.filter((name) => /example|sample/i.test(name))).toEqual([
+    'Examples and tests',
+  ]);
+  expect(screen.getByRole('menuitem', { name: 'Show all' })).toBeVisible();
+  await user.click(screen.getByRole('menuitem', { name: 'Examples and tests' }));
+  const panel = await screen.findByRole('complementary', { name: 'Examples and tests' });
+  await user.click(
+    await within(panel).findByRole('button', { name: 'Share with examples' }),
+  );
+  expect(
+    await screen.findByRole('dialog', { name: 'Share with examples' }),
+  ).toBeVisible();
 });
 
 it('reviews each workflow inputs and never carries another workflow values into a run', async () => {
@@ -1365,6 +1399,77 @@ it('opens the generator with a goal from Home, without the last repository', asy
   expect(useAppStore.getState().pendingIntent).toBeNull();
 });
 
+it('goes back to Home with the text and the files when nothing was built', async () => {
+  const { backend, user } = await draftFixture();
+  useAppStore.setState({
+    toolsChecked: true,
+    typedRequests: {},
+    view: 'home',
+    homeTask: 'Sort my invoices',
+    homeFiles: ['/home/me/may.pdf'],
+  });
+  const Page = (): React.JSX.Element =>
+    useAppStore((s) => s.view) === 'home' ? <HomeView /> : <WorkflowsView />;
+  render(
+    <>
+      <ConfirmHost />
+      <Page />
+    </>,
+  );
+  const box = (): HTMLElement => screen.getByLabelText('Describe what you want done');
+  const build = (): Promise<void> =>
+    user.click(screen.getAllByRole('button', { name: 'Build with AI' })[0]!);
+  const goal = (): HTMLElement =>
+    screen.getByLabelText('Describe your work in your own words');
+  await build();
+  expect((goal() as HTMLTextAreaElement).value).toMatch(
+    /^Sort my invoices\n\n.*may\.pdf/,
+  );
+  // The change goes along, and the sentence about the files is not for the box.
+  await user.type(goal(), ' by date', { initialSelectionStart: 16 });
+  await user.selectOptions(screen.getByLabelText('When does it start?'), 'hand');
+  await user.keyboard('{Escape}');
+  expect(useAppStore.getState().view).toBe('home');
+  expect(box()).toHaveValue('Sort my invoices by date');
+  await waitFor(() => expect(box()).toHaveFocus());
+  expect(useAppStore.getState().homeFiles).toEqual(['/home/me/may.pdf']);
+
+  // The same text again still has what was chosen in the window.
+  await build();
+  expect(screen.getByLabelText('When does it start?')).toHaveValue('hand');
+  vi.spyOn(backend, 'generateWorkflow').mockResolvedValue(
+    emptyPreview(createEmptyWorkflow('Invoices by date')),
+  );
+  await user.click(screen.getByRole('button', { name: '✦ Build it' }));
+  await user.click(await screen.findByRole('button', { name: 'Use this draft' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'workflows',
+    homeTask: '',
+    homeFiles: [],
+  });
+});
+
+it('goes back to the search in Templates that led to the builder', async () => {
+  const { user } = await draftFixture();
+  useAppStore.setState({ typedRequests: {}, templateQuery: 'aquarium' });
+  useAppStore.getState().setView('templates');
+  openBuilder('aquarium');
+  const { unmount } = render(<WorkflowsView />);
+  await user.click(screen.getByRole('button', { name: 'Close generator' }));
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'templates',
+    templateQuery: 'aquarium',
+  });
+  unmount();
+  // Asked for on the page itself, the window leaves it alone.
+  useAppStore.setState({ view: 'workflows' });
+  render(<WorkflowsView />);
+  await user.click(screen.getByRole('button', { name: '✦ Build with AI' }));
+  await user.keyboard('{Escape}');
+  expect(useAppStore.getState().view).toBe('workflows');
+});
+
 it('starts the selected workflow when Home asks to run it', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
@@ -1902,19 +2007,16 @@ it('shows installation help for a missing saved drafter and rechecks before crea
   render(<WorkflowsView />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: /Build with AI/ }));
-  expect(screen.getByText('npm install -g @openai/codex')).toBeVisible();
-  const button = within(screen.getByRole('dialog', { name: 'Build with AI' })).getByRole(
-    'button',
-    { name: '✦ Build it' },
-  );
-  expect(button).toBeDisabled();
-  // The reason is further down, so the footer leads to it.
-  const first = screen.getByRole('button', { name: 'First choose or install an AI' });
-  Element.prototype.scrollIntoView = vi.fn();
-  await user.click(first);
-  expect(screen.getByLabelText('Who drafts it')).toHaveFocus();
-  await user.click(screen.getByRole('button', { name: 'Check again' }));
-  await waitFor(() => expect(button).toBeEnabled());
+  const dialog = within(screen.getByRole('dialog', { name: 'Build with AI' }));
+  // One button goes on, and the command is there for who wants it.
+  expect(dialog.queryByRole('button', { name: '✦ Build it' })).toBeNull();
+  expect(dialog.getByText('npm install -g @openai/codex')).not.toBeVisible();
+  await user.click(dialog.getByRole('button', { name: 'Connect an AI' }));
+  expect(useAppStore.getState().connectAiOpen).toBe(true);
+  await user.click(dialog.getByText('Install Codex yourself'));
+  expect(dialog.getByText('npm install -g @openai/codex')).toBeVisible();
+  await user.click(dialog.getByRole('button', { name: 'Check again' }));
+  expect(await dialog.findByRole('button', { name: '✦ Build it' })).toBeEnabled();
   expect(detect).toHaveBeenCalledTimes(1);
   expect(await backend.listAgentProfiles()).toEqual([profile]);
 });

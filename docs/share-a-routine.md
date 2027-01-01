@@ -8,7 +8,7 @@ Nothing is uploaded. You send the file in the way you like, for example with a m
 
 ## Make the file
 
-Open the workflow and choose **More → Share with examples**.
+Open the workflow, choose **More → Examples and tests**, and then **Share with examples**.
 
 1. **Examples that go along.** Only examples that you called made up can go. For the others there are
    two ways:
