@@ -238,7 +238,7 @@ export function AppConnections({
             ? fresh.app.id === 'discord'
               ? 'Add the bot to your server, then choose what should happen with new messages.'
               : needsReceiver(fresh.app)
-                ? `Give ${fresh.app.id === 'teams' ? 'Microsoft' : 'Meta'} the address below, then choose what should happen with new messages.`
+                ? `Two things are left: give ${fresh.app.id === 'teams' ? 'Microsoft' : 'Meta'} the address of your receiver below, and choose what should happen with new messages.`
                 : 'Now choose what should happen with new messages.'
             : 'Your workflows can use it now.'}
           <div className="app-links">
@@ -258,7 +258,7 @@ export function AppConnections({
                   )}
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className={`btn${needsReceiver(fresh.app) ? '' : ' btn-primary'}`}
                   onClick={() =>
                     setStarting({ app: fresh.app.id, account: fresh.connection.name })
                   }
@@ -336,7 +336,7 @@ export function AppConnections({
                   <div className="alert-channel-actions mailbox-actions">
                     {silent && mayEdit() && (
                       <button
-                        className="btn btn-primary"
+                        className="btn"
                         aria-label={`Choose what happens with messages of ${name}`}
                         onClick={() => setStarting({ app: app.id, account: name })}
                       >

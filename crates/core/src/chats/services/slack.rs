@@ -254,7 +254,7 @@ async fn read(
             break;
         }
     }
-    messages.sort_by(|a, b| words(a, "/ts").cmp(&words(b, "/ts")));
+    messages.sort_by_key(|a| words(a, "/ts"));
     let mut newest: Option<String> = None;
     let mut letters = Vec::new();
     for message in &messages {

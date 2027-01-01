@@ -317,7 +317,8 @@ export class MockChats {
   /** Two sample people, so that there is something to look at. */
   connected(app: string, account: string): void {
     const all = this.kept();
-    if (all.some((chat) => chat.app === app && chat.account === account)) return;
+    // One set of made-up customers is enough to see how it works.
+    if (all.length > 0) return;
     SAMPLES.forEach((sample, at) => {
       const last = this.now() - sample.ago * 60_000;
       const from = this.nextId(all);

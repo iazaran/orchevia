@@ -260,10 +260,9 @@ async fn one_text(
             // These show no bot what it wrote.
             Service::Telegram | Service::WhatsApp | Service::Teams => return Err(trouble),
         };
-        match found {
-            Ok(Some(id)) => return Ok(id),
-            // A service can take a moment to show a new message.
-            Ok(None) | Err(_) => {}
+        // A service can take a moment to show a new message, so look again.
+        if let Ok(Some(id)) = found {
+            return Ok(id);
         }
     }
     Err(trouble)
@@ -437,7 +436,7 @@ fn styled(service: Service, text: &str) -> String {
 fn bold(line: &str, service: Service) -> String {
     let parts: Vec<&str> = line.split("**").collect();
     // A pair that is not closed is no Markdown.
-    if parts.len() < 3 || parts.len() % 2 == 0 {
+    if parts.len() < 3 || parts.len().is_multiple_of(2) {
         return line.to_string();
     }
     let mark = if service == Service::Telegram {

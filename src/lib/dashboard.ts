@@ -202,7 +202,8 @@ export function upcomingAutomations(
     });
   }
   for (const watcher of watchers) {
-    if (!watcher.enabled) continue;
+    // A message starts its workflow when it comes, so there is no time to show.
+    if (!watcher.enabled || watcher.kind === 'newMessage') continue;
     const at = watcherNextCheck(watcher);
     if (at === undefined || !Number.isFinite(Date.parse(at))) continue;
     items.push({

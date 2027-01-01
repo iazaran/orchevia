@@ -93,7 +93,7 @@ impl AppAction {
     /// What it does with messages, if it works with them.
     pub(crate) fn talk(&self) -> Option<Talk> {
         let (app, deed) = self.known()?;
-        (app.is_own() || app.has_messages()).then(|| match deed.id.as_str() {
+        (app.is_own() || app.has_messages()).then_some(match deed.id.as_str() {
             _ if deed.reads => Talk::Reads,
             "hand-over" => Talk::HandsOver,
             _ => Talk::Sends,
