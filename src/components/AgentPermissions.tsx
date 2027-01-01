@@ -233,7 +233,7 @@ export function AgentAccessChoice({
       <details className="field-hint" style={{ marginBottom: 8 }}>
         <summary>What if I do not?</summary>A step that needs more then fails. For Claude
         Code you can allow what it needed afterwards. You can change your answer in
-        Settings → AI agents.
+        Settings → Your AIs.
       </details>
       {limiting.length > 0 && (
         <label className="field-hint" style={{ display: 'block', marginBottom: 8 }}>

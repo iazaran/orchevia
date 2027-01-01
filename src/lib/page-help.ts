@@ -311,7 +311,7 @@ export const PAGE_HELP: Record<View, PageHelp> = {
     guide: 'getting-started.md',
   },
   agents: {
-    title: 'AI agents',
+    title: 'Your AIs',
     what: 'The AIs that do your steps. You can use the plan that you have, a key, or a model on this computer.',
     ways: [
       {

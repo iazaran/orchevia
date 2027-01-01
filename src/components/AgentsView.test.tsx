@@ -111,7 +111,7 @@ describe('provider browser', () => {
     expect(screen.getByRole('article', { name: 'Claude Code' })).toBeInTheDocument();
     expect(screen.queryByText('Morning review')).toBeNull();
     await user.click(within(providers).getByRole('button', { name: /Codex/ }));
-    const search = screen.getByRole('searchbox', { name: 'Search AI agents' });
+    const search = screen.getByRole('searchbox', { name: 'Search AIs' });
     await user.type(search, 'night special');
     expect(screen.getByText('Night review')).toBeVisible();
     expect(screen.queryByText('Morning review')).toBeNull();
@@ -587,7 +587,7 @@ describe('CLI setup help', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    const search = screen.getByRole('searchbox', { name: 'Search AI agents' });
+    const search = screen.getByRole('searchbox', { name: 'Search AIs' });
     await user.type(search, 'gemini');
     const missing = screen.getByRole('article', { name: 'Gemini CLI' });
     expect(within(missing).getByText('npm install -g @google/gemini-cli')).toBeVisible();
@@ -609,7 +609,7 @@ describe('CLI setup help', () => {
     render(<AgentsView />);
     await userEvent
       .setup()
-      .type(screen.getByRole('searchbox', { name: 'Search AI agents' }), 'muse code');
+      .type(screen.getByRole('searchbox', { name: 'Search AIs' }), 'muse code');
     const card = screen.getByRole('article', { name: 'Muse Code' });
     const text = within(card).getByText(/does not work with Orchevia on Windows yet/);
     expect(text.tagName).toBe('P');
@@ -633,7 +633,7 @@ describe('CLI setup help', () => {
     ]);
     const user = userEvent.setup();
     render(<AgentsView />);
-    const search = screen.getByRole('searchbox', { name: 'Search AI agents' });
+    const search = screen.getByRole('searchbox', { name: 'Search AIs' });
     await user.type(search, 'night test-model');
     const agent = screen.getByRole('article', { name: 'Codex' });
     expect(within(agent).getByText('Program not found')).toBeVisible();
@@ -664,10 +664,7 @@ describe('CLI setup help', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.type(
-      screen.getByRole('searchbox', { name: 'Search AI agents' }),
-      'copilot',
-    );
+    await user.type(screen.getByRole('searchbox', { name: 'Search AIs' }), 'copilot');
     const copilot = screen.getByRole('article', { name: 'GitHub Copilot CLI' });
     await user.click(within(copilot).getByRole('button', { name: 'Use this AI' }));
     await user.click(screen.getByRole('button', { name: 'Save AI' }));

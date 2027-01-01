@@ -86,7 +86,7 @@ Steps or Map. [Compare the views](./docs/getting-started.md#simple-and-advanced)
 
 ### Connect your tools
 
-Open **Settings → AI agents** to set up Claude Code, Codex, Gemini CLI,
+Open **Settings → Your AIs** to set up Claude Code, Codex, Gemini CLI,
 GitHub Copilot CLI, Cursor CLI, OpenCode, Ollama and 32 more command-line tools.
 You can also use one of [24 hosted AI services](./docs/agents.md) with your own key or run a
 model locally. Orchevia supports English, French, Dutch, German and Spanish.

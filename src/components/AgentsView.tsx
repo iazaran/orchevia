@@ -980,12 +980,12 @@ export function AgentsView(): React.JSX.Element {
             {message}
           </Notice>
         )}
-        <section aria-label="AI agent catalog" className="provider-catalog">
+        <section aria-label="AI catalog" className="provider-catalog">
           <div className="agent-catalog-toolbar">
             <label className="agent-search">
               <Icon name="search" size={17} />
               <span className="sr-only">
-                {discovering ? 'Search what you can install' : 'Search AI agents'}
+                {discovering ? 'Search what you can install' : 'Search AIs'}
               </span>
               <input
                 className="input"
@@ -1009,7 +1009,7 @@ export function AgentsView(): React.JSX.Element {
             <div className="agent-filter-actions">
               {!discovering && (
                 <Segmented
-                  label="Filter AI agents"
+                  label="Filter AIs"
                   value={filter}
                   options={AGENT_FILTERS}
                   onChange={setFilter}
@@ -2182,7 +2182,7 @@ function BrowserField({
           ? 'Claude never uses your browser, whatever its own settings say.'
           : effective
             ? 'Claude can open pages and act in the browser you are signed in to, without asking. A workflow with it says so before it runs by itself.'
-            : 'The settings of Claude Code decide. Turn it on here, or for all in Settings → AI agents.'}
+            : 'The settings of Claude Code decide. Turn it on here, or for all in Settings → Your AIs.'}
       </span>
     </div>
   );
@@ -2194,7 +2194,7 @@ function permissionHint(
   appDefault: AppPermissionDefault | null,
 ): React.ReactNode {
   if (level === 'appDefault')
-    return `As you chose for all your AIs in Settings → AI agents, now ${permissionDefaultLabel(appDefault)}.`;
+    return `As you chose for all your AIs in Settings → Your AIs, now ${permissionDefaultLabel(appDefault)}.`;
   if (level === 'allowedTools')
     return (
       <>

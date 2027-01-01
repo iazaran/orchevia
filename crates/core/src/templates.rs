@@ -292,7 +292,7 @@ pub fn import_developer_template(
         {
             node.config.agent_profile_id = None;
         } else {
-            return Err(format!("The AI '{id}' is not there. Add it in Settings → AI agents, or give the step a kind of work (agentRole)."));
+            return Err(format!("The AI '{id}' is not there. Add it in Settings → Your AIs, or give the step a kind of work (agentRole)."));
         }
     }
     if workflow.nodes.is_empty() {

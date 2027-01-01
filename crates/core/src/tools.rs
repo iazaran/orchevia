@@ -257,7 +257,7 @@ fn wrong_program_with(exe: &str, find: impl Fn(&str) -> Option<PathBuf>) -> Opti
             && real(&other.executable).is_some_and(|other| same_program(&other, &path))
     })?;
     Some(format!(
-        "'{exe}' starts {} on this computer, not {}. Write '{}' or '{}' as the executable of this profile in Settings → AI agents, for the one you want.",
+        "'{exe}' starts {} on this computer, not {}. Write '{}' or '{}' as the executable of this profile in Settings → Your AIs, for the one you want.",
         other.name, preset.name, other.executable, preset.executable
     ))
 }
@@ -1208,7 +1208,7 @@ pub fn require_executable(exe: &str) -> Result<String, String> {
         format!(
             "'{exe}' was not found on PATH (your login shell PATH and common install \
              locations were checked). Install it, or enter its full path in the AI or the \
-             step. Then choose Look again in Settings → AI agents, or for other tools in \
+             step. Then choose Look again in Settings → Your AIs, or for other tools in \
              Settings → Tools & folders."
         )
     })

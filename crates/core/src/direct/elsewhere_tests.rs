@@ -352,7 +352,7 @@ async fn an_agent_that_moved_gets_nothing_until_the_person_agrees() {
     let trouble = give(&agent, "Go").await.unwrap_err();
     assert_eq!(
         trouble,
-        Trouble::Untouched("This agent now takes its messages at new.example. Look it up again in Settings under AI agents to agree to that.".into())
+        Trouble::Untouched("This agent now takes its messages at new.example. Look it up again in Settings under Your AIs to agree to that.".into())
     );
     // A key goes only where the person let it go.
     let line = line("a2a", &agent.base, Some("sk-12345678"));

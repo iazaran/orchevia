@@ -334,7 +334,7 @@ interface AppState {
   setPendingMemoryId: (id: string | null) => void;
   /**
    * A section a Settings page scrolls to when it opens: the element id, such
-   * as `settings-updates` (General) or `agent-permissions` (AI agents).
+   * as `settings-updates` (General) or `agent-permissions` (Your AIs).
    */
   pendingSettingsSection: string | null;
   setPendingSettingsSection: (id: string | null) => void;

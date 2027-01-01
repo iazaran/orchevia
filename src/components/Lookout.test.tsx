@@ -302,7 +302,7 @@ it('asks the same question in Automations', async () => {
   await useAppStore.getState().refreshAll();
   render(<AutomationsView />);
   expect(screen.getByText(/^Nothing is lost in a pause\./)).toBeVisible();
-  const toggle = screen.getByRole('switch', { name: /^Run watcher/ });
+  const toggle = screen.getByRole('switch', { name: /^Run automation/ });
   await userEvent.click(toggle);
   expect(await screen.findByText('1 headline came while this was paused.')).toBeVisible();
   await userEvent.click(button('Tell me about it'));
@@ -332,7 +332,7 @@ it('resumes on a computer with an older version as before', async () => {
     new Error('This action requires the desktop app.'),
   );
   render(<AutomationsView />);
-  await userEvent.click(screen.getByRole('switch', { name: /^Run watcher/ }));
+  await userEvent.click(screen.getByRole('switch', { name: /^Run automation/ }));
   await waitFor(async () => {
     expect((await backend.listWatchers())[0]?.enabled).toBe(true);
   });
@@ -438,7 +438,7 @@ it('never resumes a changed watcher with the answer for the old one', async () =
   backend.lookouts.add('feed', SITE, 'Late trains');
   await useAppStore.getState().refreshAll();
   render(<AutomationsView />);
-  await userEvent.click(screen.getByRole('switch', { name: /^Run watcher/ }));
+  await userEvent.click(screen.getByRole('switch', { name: /^Run automation/ }));
   await screen.findByText('1 headline came while this was paused.');
   await backend.saveWatcher({ ...paused, name: 'Different request' });
   const resume = vi.spyOn(backend, 'resumeWatcher');

@@ -527,7 +527,7 @@ export function encodeDocument(
         : profiles.find((p) => p.id === agentProfileId);
     if (agentProfileId !== undefined && profile === undefined)
       throw new Error(
-        `The AI '${agentProfileId}' is not there. Add it in Settings → AI agents, or use Advanced JSON.`,
+        `The AI '${agentProfileId}' is not there. Add it in Settings → Your AIs, or use Advanced JSON.`,
       );
     const role = agentRole ?? profile?.role;
     return {
@@ -688,7 +688,7 @@ function readDocument(
     if (named !== null) config.agentProfileId = named;
     else if (role === undefined && n.profileName !== undefined)
       throw new Error(
-        `No AI helper named '${n.profileName}', and the step has no role. Add the helper in Settings → AI agents, or give the step a "role".`,
+        `No AI helper named '${n.profileName}', and the step has no role. Add the helper in Settings → Your AIs, or give the step a "role".`,
       );
     else if (role !== undefined) {
       // Every well-known role, as Rust `is_known_role` accepts.

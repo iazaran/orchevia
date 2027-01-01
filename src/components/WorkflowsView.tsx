@@ -164,12 +164,12 @@ function explainGenerationError(raw: string): string {
     );
   }
   if (raw.includes('was not found on PATH')) {
-    return `${raw} Install the program and choose Look again in Settings → AI agents, or enter its full path there.`;
+    return `${raw} Install the program and choose Look again in Settings → Your AIs, or enter its full path there.`;
   }
   if (/not a model|unrecognized_model|unknown model/i.test(raw)) {
     return (
       'The AI that drafts has a model that its program does not know. Open it in ' +
-      'Settings → AI agents and leave Model empty for its usual one, or enter ' +
+      'Settings → Your AIs and leave Model empty for its usual one, or enter ' +
       `another name. Details: ${raw}`
     );
   }
@@ -1479,7 +1479,7 @@ export function WorkflowsView(): React.JSX.Element {
           profileId = saved.id;
           setDrafterPick(drafterValue({ kind: 'profile', id: saved.id }));
           setRunMessage(
-            `Added '${saved.name}', which drafts your workflows. You can change it under Settings, AI agents.`,
+            `Added '${saved.name}', which drafts your workflows. You can change it under Settings, Your AIs.`,
             'info',
           );
         }
@@ -1833,7 +1833,7 @@ export function WorkflowsView(): React.JSX.Element {
             }
             await refreshProfiles();
           } catch {
-            message += ' Settings, AI agents, may now have an AI that you do not need.';
+            message += ' Settings, Your AIs, may now have an AI that you do not need.';
           }
         }
         setGenError(message);

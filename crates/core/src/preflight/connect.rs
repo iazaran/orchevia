@@ -61,7 +61,7 @@ async fn answer(contact: Contact) -> Finding {
                     Severity::MayStop,
                     format!("{name} answers, but it does not list the model “{model}”."),
                     Some(
-                        "Download the model there, or choose another one in Settings → AI agents."
+                        "Download the model there, or choose another one in Settings → Your AIs."
                             .into(),
                     ),
                 ),

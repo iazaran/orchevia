@@ -536,9 +536,8 @@ it('shows declared tools the profile lacks before a live run and adds them', asy
       <ConfirmHost />
     </>,
   );
-  const notice = screen.getByText(
-    'Some steps need more than their AI agent is allowed to do.',
-  ).parentElement as HTMLElement;
+  const notice = screen.getByText('Some steps need more than their AI is allowed to do.')
+    .parentElement as HTMLElement;
   expect(notice).toHaveTextContent('Implementer');
   expect(notice).toHaveTextContent(
     'use the app jira, run “gh pr” with anything after it',
@@ -547,7 +546,7 @@ it('shows declared tools the profile lacks before a live run and adds them', asy
   fireEvent.click(await screen.findByRole('button', { name: 'Allow' }));
   await waitFor(() =>
     expect(
-      screen.queryByText('Some steps need more than their AI agent is allowed to do.'),
+      screen.queryByText('Some steps need more than their AI is allowed to do.'),
     ).not.toBeInTheDocument(),
   );
   const [saved] = await backend.listAgentProfiles();
@@ -642,7 +641,7 @@ it('keeps the CLI settings when chosen and then lists the missing tools', async 
     screen.getByRole('button', { name: 'Only what is allowed in the program' }),
   );
   expect(
-    await screen.findByText('Some steps need more than their AI agent is allowed to do.'),
+    await screen.findByText('Some steps need more than their AI is allowed to do.'),
   ).toBeInTheDocument();
   expect(await backend.getSetting('agents.permissionDefault')).toBe('cliSettings');
   expect((await backend.listAgentProfiles())[0]?.permissionLevel).toBeUndefined();

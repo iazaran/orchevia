@@ -155,6 +155,7 @@ it('keeps what concerns all runs in one menu on a phone', async () => {
   await user.click(screen.getByRole('button', { name: 'More for all runs' }));
   expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
     'Refresh',
+    'Sent and changed',
     'Usage & costs',
     'Clear finished',
   ]);

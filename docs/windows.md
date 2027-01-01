@@ -119,7 +119,7 @@ batch job (Y/N)?** The run is cancelled with both answers. The
 ## When a tool is not found
 
 - Open a new terminal and type the name of the tool. If that works, choose **Refresh
-  detection** in **Settings → AI agents**. Orchevia reads your `PATH` again.
+  detection** in **Settings → Your AIs**. Orchevia reads your `PATH` again.
 - Windows without Python has short links named `python` that only open the Microsoft
   Store. Orchevia skips them. Install Python from
   [python.org](https://www.python.org/downloads/) or from the Store.

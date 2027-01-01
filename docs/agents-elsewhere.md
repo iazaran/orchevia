@@ -7,7 +7,7 @@ and the agent of your booking system for the last one.
 
 ## Connect it
 
-Choose **Settings → AI agents → AI services → Connect an AI**, then one under **Agents of another
+Choose **Settings → Your AIs → AI services → Connect an AI**, then one under **Agents of another
 system**.
 
 | Agent                        | What you enter                                                                                                                                     |

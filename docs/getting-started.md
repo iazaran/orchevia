@@ -368,23 +368,23 @@ jump to it.
 ![Search for ChatGPT, check for Codex and follow the sign-in instructions](./images/setup-ai.webp)
 
 Settings (the gear at the bottom of the sidebar) holds the full pages: **General**
-(version, updates, appearance), **AI agents** (profiles, permissions, abilities),
+(version, updates, appearance), **Your AIs** (profiles, permissions, abilities),
 **Apps**, **Tools & folders**, Playbooks, Memory and Usage & costs. Install
 and authenticate each CLI yourself, then check it in setup or in **Settings → AI
 agents**. Orchevia reads your login shell's `PATH`, so CLIs
 installed with nvm, fnm, Homebrew or into `~/.local/bin` are found even when the
 app starts from your system menu. If you install a CLI while Orchevia is open,
-choose **Look again** in Settings → AI agents or Settings → Tools & folders. If a CLI
+choose **Look again** in Settings → Your AIs or Settings → Tools & folders. If a CLI
 is still not found, enter its full path in the form of that AI.
 
-In **Settings → AI agents**, search for your CLI. Choose **Use this AI** for
+In **Settings → Your AIs**, search for your CLI. Choose **Use this AI** for
 the first one or **Add another** for another kind of work. Use **AIs you can
 install** if the program is missing. **Plan & usage** opens its billing settings.
 Leave the model blank for the CLI default or choose one your account supports.
 [Profile speed](./agents.md#profile-speed) is separate from reasoning effort.
 For Fast, select a supported model and check availability first. Fast can use
 more of your plan allowance.
-**Check setup** on an AI (or **Check all of them** in Settings → AI agents and at
+**Check setup** on an AI (or **Check all of them** in Settings → Your AIs and at
 the end of the setup wizard) sends one short prompt in a temporary folder. It
 shows whether the CLI is installed, signed in, can read a file and, at the
 profile's permission level, can edit one without asking, with the fix for
@@ -393,7 +393,7 @@ other prompt. Test a small agent step before relying on models or skills in a
 larger automation.
 
 Headless agents cannot ask for permission while a step runs, so decide once what
-they may do: the wizard's **Safety** step or **Settings → AI agents → What
+they may do: the wizard's **Safety** step or **Settings → Your AIs → What
 your AIs may do**. **Allow everything, always** gives Claude Code and Codex full
 access to run commands, change files and use connected tools. **Only what
 is allowed in the program** leaves the CLI in control. If you skip the choice, the
@@ -404,7 +404,7 @@ such as every use of one program or app. See
 
 More CLIs (GitHub Copilot CLI, Cursor CLI, Qwen Code, Amp, Aider, Goose, Kiro CLI,
 Ollama for local models, LLM, Crush, Factory Droid, Mistral Vibe, Kimi Code, Grok
-Build, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available in **Settings → AI agents** under **AIs you can install**. Profiles are named for
+Build, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available in **Settings → Your AIs** under **AIs you can install**. Profiles are named for
 the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
 and any step can use any of them.
 
@@ -547,7 +547,7 @@ its programs counts more.
 
 **Before it starts by itself** names the steps that stop the run when they fail. Another AI
 can do such a step when its AI does not answer: open the settings of the AI under
-**Settings → AI agents** and choose one under **If it does not answer, ask**. You can also
+**Settings → Your AIs** and choose one under **If it does not answer, ask**. You can also
 add a step for **If the step fails**. A warning that one step may have sent something when
 another fails at the same time is only there when both can run at the same time, never for
 the two ways of a condition.
@@ -670,7 +670,7 @@ has Build with AI, Undo, Rehearse, New workflow and Refine.
 
 | Symptom                             | Next step                                                                                                  |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| CLI missing in the desktop app      | Check Settings → AI agents, the app's PATH, or the profile's absolute executable path.                     |
+| CLI missing in the desktop app      | Check Settings → Your AIs, the app's PATH, or the profile's absolute executable path.                      |
 | Model or skill rejected             | Check your CLI's help and account, then try its default model with a small prompt.                         |
 | Git step refuses a dirty repository | Inspect and preserve the changes before retrying; do not discard them to bypass the guard.                 |
 | PR checks are pending or failed     | Inspect the check results under Runs; retrieving them does not wait for CI to complete or approve a merge. |

@@ -48,7 +48,7 @@ export const SETTINGS_SECTIONS: {
   },
   {
     id: 'agents',
-    label: 'AI agents',
+    label: 'Your AIs',
     icon: 'agents',
     hint: 'Who does your work: the AIs, the job of each one, and what they may do',
   },

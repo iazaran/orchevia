@@ -226,7 +226,7 @@ export function SetupCheckStatusLine({
 }
 
 /**
- * Check all of them in turn: used by Settings → AI agents and the setup wizard.
+ * Check all of them in turn: used by Settings → Your AIs and the setup wizard.
  * Nothing runs until the button is pressed.
  */
 export function SetupCheckPanel({

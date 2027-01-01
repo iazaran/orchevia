@@ -329,7 +329,7 @@ impl Toolbox {
                 let gone: Vec<&str> = only.iter().filter(gone).map(String::as_str).collect();
                 if !gone.is_empty() {
                     return Err(format!(
-                        "The app “{}” does not have these chosen tools any more: {}. Choose its tools again for this agent in Settings under AI agents.",
+                        "The app “{}” does not have these chosen tools any more: {}. Choose its tools again for this agent in Settings under Your AIs.",
                         server.name,
                         gone.join(", ")
                     ));
@@ -360,7 +360,7 @@ impl Toolbox {
         }
         if self.list.len() > MAX_TOOLS {
             return Err(format!(
-                "The chosen apps bring {} tools, and a model can use up to {MAX_TOOLS}. Choose only some tools of an app, or fewer apps, for this agent in Settings under AI agents.",
+                "The chosen apps bring {} tools, and a model can use up to {MAX_TOOLS}. Choose only some tools of an app, or fewer apps, for this agent in Settings under Your AIs.",
                 self.list.len()
             ));
         }

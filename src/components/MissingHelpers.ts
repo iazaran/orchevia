@@ -60,7 +60,7 @@ export async function offerMissingHelpers(text: string): Promise<string[]> {
     title: one
       ? 'Create the AI helper this workflow uses?'
       : `Create the ${String(needed.length)} AI helpers this workflow uses?`,
-    message: `This workflow uses ${names}, which ${one ? 'is' : 'are'} not set up on this computer yet. Creating ${one ? 'it' : 'them'} now is recommended: every AI step then has a helper to run on. Change ${one ? 'it' : 'them'} any time in Settings → AI agents.`,
+    message: `This workflow uses ${names}, which ${one ? 'is' : 'are'} not set up on this computer yet. Creating ${one ? 'it' : 'them'} now is recommended: every AI step then has a helper to run on. Change ${one ? 'it' : 'them'} any time in Settings → Your AIs.`,
     confirmLabel: one ? 'Create the helper' : 'Create the helpers',
     cancelLabel: 'Not now',
   });

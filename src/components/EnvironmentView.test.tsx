@@ -450,7 +450,7 @@ it('lists Git, the media tools and the workspace folder on Tools & folders', () 
   ]);
 });
 
-it('groups what agents may do under AI agents', () => {
+it('groups what agents may do under Your AIs', () => {
   __setMockBackendForTests();
   useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
   render(<AgentRulesSection />);

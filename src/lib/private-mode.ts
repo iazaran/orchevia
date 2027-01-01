@@ -341,7 +341,7 @@ export function conflictOf(
       ? {
           code: 'local-ai-reaches-out',
           problem: `The AI '${profile.name}' may read web pages or use apps.`,
-          fix: 'Turn both off for it in Settings under AI agents, or choose another AI for this step.',
+          fix: 'Turn both off for it in Settings under Your AIs, or choose another AI for this step.',
         }
       : null;
   }

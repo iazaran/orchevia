@@ -46,7 +46,7 @@ export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'sent', label: 'Sent and changed', icon: 'inbox' },
   { id: 'records', label: 'Entries for your tables', icon: 'inbox' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
-  { id: 'agents', label: 'AI agents', icon: 'agents' },
+  { id: 'agents', label: 'Your AIs', icon: 'agents' },
   { id: 'apps', label: 'Apps', icon: 'plug' },
   { id: 'keys', label: 'Keys', icon: 'key' },
   { id: 'websites', label: 'Websites', icon: 'compass' },

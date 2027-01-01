@@ -584,7 +584,7 @@ stands beside other answers than its own.
 
 The check only reads. It changes nothing, gives no permission, sends no message, not even a
 test, and asks no AI. So it cannot always tell whether an AI is signed in. It then says so
-and uses the result of the last check in **Settings → AI agents**, if there is one.
+and uses the result of the last check in **Settings → Your AIs**, if there is one.
 Windows does not say beforehand whether a folder can be written to, so there the check only
 names a file that is read-only.
 

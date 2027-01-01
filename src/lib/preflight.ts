@@ -128,7 +128,7 @@ const BUTTONS: Record<Exclude<FixPlace, 'elsewhere'>, string> = {
   workflow: 'Open the workflow',
   startForm: 'Open the start form',
   automation: 'Open the automation',
-  agents: 'Open AI agents',
+  agents: 'Open Your AIs',
   apps: 'Open Apps',
   keys: 'Open Keys',
   mailboxes: 'Open Mailboxes',
@@ -175,7 +175,7 @@ export function withAiChecks(
       ...finding,
       severity: 'mayStop',
       problem: 'The last check of this AI failed.',
-      fix: 'Look at what it said in Settings → AI agents.',
+      fix: 'Look at what it said in Settings → Your AIs.',
     };
   });
 }

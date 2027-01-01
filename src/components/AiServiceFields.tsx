@@ -529,7 +529,7 @@ export function AiServiceEditor({
 
   return (
     <>
-      <h3 className="modal-title">{isNew ? 'Connect an AI' : 'Edit the AI agent'}</h3>
+      <h3 className="modal-title">{isNew ? 'Connect an AI' : 'Edit the AI'}</h3>
       <div className="modal-body" aria-busy={saving}>
         <AiServiceFields form={form} onChange={change} />
         <details className="step-more">

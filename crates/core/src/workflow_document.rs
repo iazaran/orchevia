@@ -377,7 +377,7 @@ pub fn export_document(
         let profile = match node.config.agent_profile_id.as_ref() {
             Some(id) => Some(profiles.iter().find(|p| &p.id == id).ok_or_else(|| {
                 format!(
-                    "The AI '{id}' is not there. Add it in Settings → AI agents, or use Advanced JSON."
+                    "The AI '{id}' is not there. Add it in Settings → Your AIs, or use Advanced JSON."
                 )
             })?),
             None => None,
@@ -534,7 +534,7 @@ fn read_document(
                 }
                 (None, Some(name)) => {
                     return Err(format!(
-                        "No AI helper named '{name}', and the step has no role. Add the helper in Settings → AI agents, or give the step a \"role\"."
+                        "No AI helper named '{name}', and the step has no role. Add the helper in Settings → Your AIs, or give the step a \"role\"."
                     ));
                 }
                 (None, None) => {}

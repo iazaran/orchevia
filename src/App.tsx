@@ -534,7 +534,7 @@ export function App(): React.JSX.Element {
             title={
               collapsed
                 ? 'Settings'
-                : 'Version and updates, AI agents, apps, tools, playbooks, memory and usage'
+                : 'Version and updates, your AIs, apps, tools, playbooks, memory and usage'
             }
             aria-label="Settings"
             aria-current={isSettingsView(view) ? 'page' : undefined}

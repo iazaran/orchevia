@@ -142,7 +142,7 @@ pub(crate) fn conflict(
                 return Some(Conflict::new(
                     "local-ai-reaches-out",
                     format!("The AI '{}' may read web pages or use apps.", profile.name),
-                    "Turn both off for it in Settings under AI agents, or choose another AI for this step.",
+                    "Turn both off for it in Settings under Your AIs, or choose another AI for this step.",
                 ));
             }
             None

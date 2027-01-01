@@ -592,7 +592,7 @@ export function AiStep({
       </div>
       {visible.length === 0 && (
         <p className="field-hint">
-          No match. You can add any other program later, under Settings, AI agents.
+          No match. You can add any other program later, under Settings, Your AIs.
         </p>
       )}
       <div className="choice-grid choice-grid-compact" role="group" aria-label="AI tools">
@@ -728,7 +728,7 @@ export function AiStep({
       {chosen.length === 0 && !connected && alone === undefined && (
         <p className="field-hint">
           No AI yet? You can try the First Workflow on the Ready step and add a tool later
-          in Settings → AI agents.
+          in Settings → Your AIs.
         </p>
       )}
     </>
@@ -1058,7 +1058,7 @@ function SetupStep({
             {newHelpers.length === 0
               ? 'These helpers are here already.'
               : `${String(newHelpers.length)} new ${newHelpers.length === 1 ? 'helper' : 'helpers'}.`}{' '}
-            Change models in Settings → AI agents.
+            Change models in Settings → Your AIs.
             {needsInstall && (
               <>
                 {' '}
@@ -1962,7 +1962,7 @@ export function OnboardingWizard({
         ? 'Create your AI helpers first?'
         : 'Set up what you picked first?',
       message: helpersOnly
-        ? 'Nothing is set up on this step yet. Creating your AI helpers is recommended: you can use them in a template or a new draft. Change them any time in Settings → AI agents.'
+        ? 'Nothing is set up on this step yet. Creating your AI helpers is recommended: you can use them in a template or a new draft. Change them any time in Settings → Your AIs.'
         : api.newHelpers === 0
           ? 'This adds the workflows that you picked. You can connect a missing AI before you run them.'
           : 'This adds your AI helpers and the workflows that you picked.',

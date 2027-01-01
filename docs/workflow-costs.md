@@ -114,7 +114,7 @@ on the task and CLI. They do not substitute for necessary context or quality che
 
 Check the [recommended profiles](./agents.md#recommended-setup) before
 adding them. New helpers follow the CLI’s effort setting. Levels have different
-meanings across models and providers. Choose a different model or effort in **Settings → AI agents**.
+meanings across models and providers. Choose a different model or effort in **Settings → Your AIs**.
 Adding profiles does not run their tools. Each setup check uses your account.
 
 ## Measure with reported facts
@@ -301,7 +301,7 @@ and you can still start workflows yourself. Steps without a reported amount are 
 and shown, so a budget is a guide and not a billing limit. Deleting runs does not
 lower the amount of the month.
 
-**Estimated cost** follows **Your plans**. In **Settings → AI agents**,
+**Estimated cost** follows **Your plans**. In **Settings → Your AIs**,
 choose **Plan & usage** on an agent's card, or open **Usage & costs → Plans**.
 Choose a monthly plan with the fee and optional name, pay per use, free/local,
 or leave billing unset. The editor covers detected CLIs, configured profiles

@@ -51,5 +51,5 @@ export function nobodyElse(
 ): string | null {
   return possible.some(({ id }) => id !== writer?.id)
     ? null
-    : 'For this you need a second AI: add Claude Code, Codex or an AI service under Settings, AI agents, best from another provider.';
+    : 'For this you need a second AI: add Claude Code, Codex or an AI service under Settings, Your AIs, best from another provider.';
 }

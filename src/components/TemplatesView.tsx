@@ -1296,7 +1296,7 @@ export function TemplatesView(): React.JSX.Element {
                   {eligible.length === 0 ? (
                     <p className="field-hint">
                       {isBriefing
-                        ? 'Add Claude Code under Settings, AI agents, or use Motif · Local change report, which needs no AI.'
+                        ? 'Add Claude Code under Settings, Your AIs, or use Motif · Local change report, which needs no AI.'
                         : 'This template needs an AI. What you chose here stays while you connect one.'}{' '}
                       {!needsAi && (
                         <button
@@ -1304,7 +1304,7 @@ export function TemplatesView(): React.JSX.Element {
                           type="button"
                           onClick={() => setView('agents')}
                         >
-                          Open AI agents
+                          Open Your AIs
                         </button>
                       )}
                     </p>

@@ -368,7 +368,7 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
       .map((tab) => tab.textContent),
   ).toEqual([
     'General',
-    'AI agents',
+    'Your AIs',
     'Apps',
     'Keys',
     'Websites',
@@ -386,12 +386,12 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   // The arrow keys go through the pages, and round.
   within(settings).getByRole('button', { name: 'General' }).focus();
   await user.keyboard('{ArrowDown}');
-  expect(within(settings).getByRole('button', { name: 'AI agents' })).toHaveFocus();
+  expect(within(settings).getByRole('button', { name: 'Your AIs' })).toHaveFocus();
   await user.keyboard('{ArrowUp}{ArrowUp}');
   expect(within(settings).getByRole('button', { name: 'Usage & costs' })).toHaveFocus();
   await user.keyboard('{Home}');
   expect(within(settings).getByRole('button', { name: 'General' })).toHaveFocus();
-  await user.click(within(settings).getByRole('button', { name: 'AI agents' }));
+  await user.click(within(settings).getByRole('button', { name: 'Your AIs' }));
   expect(
     await screen.findByRole('heading', { level: 2, name: 'What your AIs may do' }),
   ).toBeInTheDocument();
@@ -402,7 +402,7 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   );
   // Each page draws its own header, so look the tabs up again.
   const tabs = screen.getByRole('navigation', { name: 'Settings sections' });
-  expect(within(tabs).getByRole('button', { name: 'AI agents' })).toHaveAttribute(
+  expect(within(tabs).getByRole('button', { name: 'Your AIs' })).toHaveAttribute(
     'aria-current',
     'page',
   );

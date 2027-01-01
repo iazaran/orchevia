@@ -69,7 +69,7 @@ Intel Mac, or under Rosetta).
 **Install and first launch.** Install the release file as the README describes
 (`.deb` via the file, and via the install script on a fresh Debian or Ubuntu system;
 AppImage made executable; DMG dragged to Applications). Orchevia opens the first screen on Home. **Settings → Tools & folders** lists
-Git and the GitHub CLI. **Settings → AI agents** lists the installed AI CLIs.
+Git and the GitHub CLI. **Settings → Your AIs** lists the installed AI CLIs.
 
 **First result.** In a fresh profile, follow
 [See a first result](./getting-started.md#see-a-first-result) once with a signed-in
@@ -163,7 +163,7 @@ the run’s **Timing** view.
 
 **New CLI profiles (v0.3.0).** For Muse Code (`muse`), Antigravity (`agy`), Gemini
 CLI (`gemini`), and OpenCode (`opencode`), record the installed version and run
-**Settings → AI agents → Check setup** after signing in. Test an Agent step with a blank model
+**Settings → Your AIs → Check setup** after signing in. Test an Agent step with a blank model
 field and then with a model your CLI lists. For a built-in review loop, choose
 one of these CLIs as the implementer and confirm that the generated workflow uses
 a fresh invocation with the review handoff. The automated canary covers Claude
@@ -247,7 +247,7 @@ cancel from the footer at 960 × 600. Retry and compare attempt timings.
 
 **Dialog layout (v0.7.6).** At 960 × 600 and at desktop width, switch through
 all seven Settings tabs. Scroll each page and check the gap between its heading
-and content. On a scrolled **AI agents** page, edit a profile. The dimmed
+and content. On a scrolled **Your AIs** page, edit a profile. The dimmed
 backdrop should cover the sidebar and header too. Scroll to both ends, then
 keep scrolling over the fields and backdrop. Only the fields should move.
 Tab to the final field and back to **Close**. Clear the name and save. Check
@@ -263,13 +263,13 @@ model name.
 
 **The same job on four AIs.** With Claude Code, Codex, Gemini CLI and a
 preset selected, compare their Planners under **Your setup**. Run setup twice
-and check that each tool still has one Planner. Open **AI agents** and add
+and check that each tool still has one Planner. Open **Your AIs** and add
 the missing profiles for all tools. Check that each of the 11 roles is
 available on all four tools, including text-only presets. In Playbooks select
 a Planner, then check the selection on a new template. Changing the helper
 for one step should leave the default and older workflows unchanged.
 
-**Known models at minimum window width.** Open **Settings → AI agents → Known models**
+**Known models at minimum window width.** Open **Settings → Your AIs → Known models**
 and narrow the window to 960 px. Each **Add** button fits on one line beside its
 input. Tab to a model input, type a model name, then Tab to **Add** and press Enter.
 The name appears as a suggestion for that CLI.

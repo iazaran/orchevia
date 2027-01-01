@@ -10078,7 +10078,7 @@ class MockBackend implements Backend {
     const problem =
       this.missingKey(connection) ??
       (app
-        ? 'This agent uses an app that was removed or turned off. Choose its apps again in Settings under AI agents.'
+        ? 'This agent uses an app that was removed or turned off. Choose its apps again in Settings under Your AIs.'
         : null);
     return problem === null ? null : `The AI '${profile.name}': ${problem}`;
   }

@@ -3246,7 +3246,7 @@ pub async fn generate_workflow(
     if !cli_available(&profile.effective_executable()) {
         return Err(format!(
             "The AI '{}' needs '{}', which was not found on PATH. Set the full executable \
-             path in the profile, or install it and choose Look again in Settings → AI agents.",
+             path in the profile, or install it and choose Look again in Settings → Your AIs.",
             profile.name,
             profile.effective_executable()
         ));

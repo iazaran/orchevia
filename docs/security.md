@@ -515,7 +515,7 @@ What this does not do:
   node kinds and ops — inspect it in Automations before enabling anything).
   An Agent node whose profile bypasses every CLI permission check (the
   [Full access](agents.md#tool-permissions) level, the App default level while
-  Settings → AI agents → What your AIs may do is set to **Allow everything, always**, or extra arguments such
+  Settings → Your AIs → What your AIs may do is set to **Allow everything, always**, or extra arguments such
   as `--dangerously-skip-permissions`) adds the high-risk category **Run AI CLI
   with full access**, named in the trust message so the opt-in is deliberate.
   Choosing full access app-wide never enables a schedule or watcher by itself.

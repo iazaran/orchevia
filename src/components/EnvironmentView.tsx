@@ -191,7 +191,7 @@ export function WorkspaceSection({
 }
 
 /**
- * Settings → AI agents → What your agents may do: the app-wide permission
+ * Settings → Your AIs → What your agents may do: the app-wide permission
  * level, the abilities agents bring from their own setup, and the setup check.
  */
 export function AgentRulesSection(): React.JSX.Element {
@@ -526,7 +526,7 @@ export function AppsView(): React.JSX.Element {
 /**
  * Settings → Tools & folders: Git, the GitHub CLI and the media tools
  * templates use, and the workspace folder runs keep their files in. The AI
- * CLIs themselves are under AI agents.
+ * CLIs themselves are under Your AIs.
  */
 export function ToolsView(): React.JSX.Element {
   const simple = useSimple();

@@ -209,7 +209,7 @@ function causeOf(
     return {
       title: 'There is no credit left for this AI.',
       advice: 'Add some on its website, or choose another AI for this step. Then go on.',
-      open: { label: 'Open AI agents', view: 'agents' },
+      open: { label: 'Open Your AIs', view: 'agents' },
       outside: true,
     };
   if (
@@ -226,7 +226,7 @@ function causeOf(
       advice: agent
         ? 'Wait until it starts again, or choose another AI for this step. Then go on.'
         : 'Wait a little, then go on from this step.',
-      ...(agent && { open: { label: 'Open AI agents', view: 'agents' } as const }),
+      ...(agent && { open: { label: 'Open Your AIs', view: 'agents' } as const }),
       outside: true,
     };
   if (type === 'http' && node?.config.appAction !== undefined) {
@@ -312,8 +312,8 @@ function causeOf(
   if (gone !== null && gone.daysLeft <= 0)
     return {
       title: `The AI model ${gone.name} is not there any more.`,
-      advice: `The company behind it stopped it on ${endDay(gone)}. Open AI agents and take another model there. Then go on.`,
-      open: { label: 'Open AI agents', view: 'agents' },
+      advice: `The company behind it stopped it on ${endDay(gone)}. Open Your AIs and take another model there. Then go on.`,
+      open: { label: 'Open Your AIs', view: 'agents' },
       outside: true,
     };
   if (why === 'noModel')
@@ -321,7 +321,7 @@ function causeOf(
       title: 'The AI cannot use its model.',
       advice:
         'Choose another model in the settings of this AI, or choose another AI for this step. Then go on.',
-      open: { label: 'Open AI agents', view: 'agents' },
+      open: { label: 'Open Your AIs', view: 'agents' },
       outside: true,
     };
   if (why === 'busy')
@@ -375,7 +375,7 @@ function causeOf(
     return {
       title: 'A program this step needs is not on this computer.',
       advice: 'Install it, or change the step so that it does not need it. Then go on.',
-      ...(agent && { open: { label: 'Open AI agents', view: 'agents' } as const }),
+      ...(agent && { open: { label: 'Open Your AIs', view: 'agents' } as const }),
       outside: false,
     };
   if (
@@ -386,7 +386,7 @@ function causeOf(
       title: 'The AI stopped before it was done.',
       advice:
         'It reached a limit of its own, for example how many turns it may take. Raise that limit for this agent, or give the step a smaller task.',
-      open: { label: 'Open AI agents', view: 'agents' },
+      open: { label: 'Open Your AIs', view: 'agents' },
       outside: false,
     };
   if (has(/longer than this model can read|context (length|window)|prompt is too long/i))

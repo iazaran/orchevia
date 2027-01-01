@@ -227,7 +227,7 @@ export function mockPreflight(
       const other = secondChoice(each, node, privacy, here, missing === null);
       if (missing !== null && other === null) {
         const [code, kind, place] = setupPlace(node);
-        const fix = 'Open the AI in Settings → AI agents.';
+        const fix = 'Open the AI in Settings → Your AIs.';
         add({ code, kind, severity: 'stops', ...inTwo(missing, fix), place, ...here });
         continue;
       }
@@ -334,7 +334,7 @@ export function mockPreflight(
       const ready = code !== 'ai-service-not-ready';
       const fix = ready
         ? 'Choose another AI to check the answer.'
-        : 'Look at this AI in Settings → AI agents, or choose another one to check the answer.';
+        : 'Look at this AI in Settings → Your AIs, or choose another one to check the answer.';
       add({
         code,
         kind: 'ai',
@@ -372,7 +372,7 @@ export function mockPreflight(
       add({
         ...note,
         problem: `If ${first.name} does not answer, ${second.by.name} is not asked for this step. ${second.because}`,
-        fix: 'Choose another AI for such a case in Settings → AI agents.',
+        fix: 'Choose another AI for such a case in Settings → Your AIs.',
         place: 'agents',
         profileId: first.id,
         ...here,
@@ -381,7 +381,7 @@ export function mockPreflight(
     add({
       ...note,
       problem: wouldGoOn(why, first, second.by),
-      fix: 'Make the first AI ready in Settings → AI agents, or choose the other one in the step.',
+      fix: 'Make the first AI ready in Settings → Your AIs, or choose the other one in the step.',
       place: 'agents',
       profileId: first.id,
       ...here,
@@ -444,7 +444,7 @@ export function mockPreflight(
       kind: 'ai',
       severity: 'fine',
       problem: `Orchevia cannot see whether the AI “${profile.name}” is signed in.`,
-      fix: 'To be sure, check it in Settings → AI agents. That gives it one small task, on your plan.',
+      fix: 'To be sure, check it in Settings → Your AIs. That gives it one small task, on your plan.',
       place: 'agents',
       profileId: profile.id,
       ...here,
