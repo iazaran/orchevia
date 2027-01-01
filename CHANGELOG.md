@@ -30,6 +30,7 @@ All notable changes are recorded here, following
 - On a finished run, **Keep as an example** and **Add to memory** are in the menu with the three dots. On a phone, the buttons above Runs and the Inbox are in such a menu too, so that the list begins higher.
 - Runs without any run says where to begin.
 - Before a run starts, Orchevia says how many answers are missing, and takes you to them, instead of **Ready**. In Simple, **Dry run** is under **More ways to run**.
+- The search (Ctrl/⌘ + K) understands everyday words. "Dark", "mailbox" or "stop automation" lead to the right place, also inside Settings.
 - **Usage & costs** begins with this month, the same days as on Home, and shows one amount. Without your plans, that is the API value under its own name. The other numbers are under **How this is counted**, which is open in Advanced.
 - In a wide window, the pages of Settings stand in a list at the side. General begins with the language and how Orchevia looks. The version, the updates and **Run setup again** are further down.
 - The number beside the Inbox also counts each run that waits for you. **Sent and changed** is in the Inbox on a phone too, as on the computer.

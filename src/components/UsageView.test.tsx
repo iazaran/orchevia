@@ -913,3 +913,20 @@ it('keeps later active dates available in the daily table when the chart span is
   expect(row).toHaveTextContent('2');
   expect(within(row).getByTitle('USD 0.000001')).toBeInTheDocument();
 });
+
+it('goes to the monthly budget when another place asks for it, also from Costs', async () => {
+  localStorage.clear();
+  __setMockBackendForTests();
+  useAppStore.setState({ workflows: [], pendingSettingsSection: null });
+  const scroll = vi.fn();
+  Object.assign(HTMLElement.prototype, { scrollIntoView: scroll });
+  render(<UsageView />);
+  expect(screen.getByRole('radio', { name: 'Costs' })).toBeChecked();
+  act(() => useAppStore.getState().setPendingSettingsSection('usage-budget'));
+  expect(screen.getByRole('radio', { name: 'Plans' })).toBeChecked();
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: 'Monthly budget' })).toHaveFocus(),
+  );
+  expect(useAppStore.getState().pendingSettingsSection).toBeNull();
+  Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+});

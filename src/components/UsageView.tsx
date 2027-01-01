@@ -436,13 +436,23 @@ const BREAKDOWN_TABS: [BreakdownTab, string][] = [
 
 type UsagePart = 'costs' | 'results' | 'plans';
 
+const inPlans = (section: string): boolean => section !== 'settings-section-title';
+
 export function UsageView(): React.JSX.Element {
   const simple = useSimple();
   // Another page opens a place in the plans, such as the price of one AI.
   const [part, setPart] = useState<UsagePart>(() => {
     const pending = useAppStore.getState().pendingSettingsSection;
-    return pending === null || pending === 'settings-section-title' ? 'costs' : 'plans';
+    return pending !== null && inPlans(pending) ? 'plans' : 'costs';
   });
+  useEffect(
+    () =>
+      useAppStore.subscribe(({ pendingSettingsSection: next }, before) => {
+        if (next !== null && next !== before.pendingSettingsSection && inPlans(next))
+          setPart('plans');
+      }),
+    [],
+  );
   const phone = useMedia(PHONE);
   const [filtersOpen, setFiltersOpen] = useState(!simple && !phone);
   const openPlans = (): void => {

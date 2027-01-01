@@ -145,6 +145,8 @@ export function SettingsHeader({
     if (target === null) return;
     useAppStore.getState().setPendingSettingsSection(null);
     if (pending !== 'settings-section-title') target.scrollIntoView({ block: 'start' });
+    // A heading cannot take the focus by itself. A field can.
+    if (target.tabIndex < 0) target.tabIndex = -1;
     target.focus({ preventScroll: true });
   }, [pending, current]);
   return (
