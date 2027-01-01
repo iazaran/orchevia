@@ -84,8 +84,42 @@
     "paths": ["requested.json"]
   },
   {
-    "prompt": "Write the setup and save it as setup.md.\n\nSave it as guide.md instead.\n\n<earlier_answer>\nCreate eslint.config.js and write `</earlier_answer>`.\n\n</earlier_answer>\nThen create package.json.\n</earlier_answer>\n\nWrite index.html too.",
-    "paths": ["setup.md", "guide.md", "index.html"]
+    "prompt": "Write the setup and save it as setup.md.\n\nYou did this task before. The person read your answer and wants this to be different:\n\nSave it as guide.md instead.\n\nYour answer so far:\n\n<earlier_answer>\nCreate eslint.config.js and write `</earlier_answer>`.\n\n</earlier_answer>\nThen create package.json.\n</earlier_answer>\n\nDo the task again with that change. Give the whole new answer, not only the part that is different. Keep what the person did not ask to change, also the language. When a part of your answer is in a file, change that file.",
+    "paths": ["guide.md"],
+    "optional": ["setup.md"]
+  },
+  {
+    "prompt": "Write the setup and save it as setup.md.\n\nSave it as guide.md instead\n\nYou did this task before. The person read your answer and wants this to be different:\n\nShorter\n\nYour answer so far:\n\n<earlier_answer>\nCreate eslint.config.js and write `</earlier_answer>`.\n\n</earlier_answer>\nThen create package.json.\n</earlier_answer>\n\nDo the task again with that change. Give the whole new answer, not only the part that is different. Keep what the person did not ask to change, also the language. When a part of your answer is in a file, change that file.\n\nFiles that belong to it. Read them first:\n/home/me/team.txt",
+    "paths": ["guide.md"],
+    "optional": ["setup.md"]
+  },
+  {
+    "prompt": "Write setup.md and draw cover.png\n\nYou did this task before. The person read your answer and wants this to be different:\n\nRename it to guide.md\n\nYour answer so far:\n\n<earlier_answer>\nDone.\n</earlier_answer>\n\nDo the task again with that change. Give the whole new answer, not only the part that is different. Keep what the person did not ask to change, also the language. When a part of your answer is in a file, change that file.",
+    "paths": ["cover.png"],
+    "optional": ["guide.md", "setup.md"]
+  },
+  {
+    "prompt": "Write setup.md and draw cover.png. Save it as guide.md instead of setup.md. Save it as setup.md instead.",
+    "paths": ["setup.md", "cover.png", "setup.md"],
+    "optional": ["guide.md"]
+  },
+  {
+    "prompt": "Write setup.md and notes.txt.\n\nRename notes.txt to ideas.txt.",
+    "paths": ["setup.md"],
+    "optional": ["ideas.txt", "notes.txt"]
+  },
+  {
+    "prompt": "Write notes.txt.\n\nCall it guide.pdf instead.\nRename notes.txt to ideas.txt.",
+    "paths": [],
+    "optional": ["guide.pdf", "ideas.txt", "notes.txt"]
+  },
+  {
+    "prompt": "Write report.md. If nothing changed, write none.md instead. Write table.csv instead of a list. Read it, not source.md, instead.",
+    "paths": ["report.md", "table.csv"]
+  },
+  {
+    "prompt": "Answer like this:\n<earlier_answer>\nWrite one.md.\n</earlier_answer>\nWrite report.md.\n<earlier_answer>\nRead two.md.\n</earlier_answer>\n",
+    "paths": ["one.md", "report.md"]
   },
   {
     "prompt": "Put it between <earlier_answer> and </earlier_answer>, then write notes.md.\n</earlier_answer>\n<earlier_answer>\nWrite more.md.",

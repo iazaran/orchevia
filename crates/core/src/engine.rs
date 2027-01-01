@@ -1313,6 +1313,8 @@ impl Engine {
             // What it takes over is written in this one.
             language: source.execution.language.clone(),
             child_pause: None,
+            whole_answer: (source.execution.file.as_ref())
+                .is_some_and(run_controls::RunFile::is_once),
             file: source.execution.file.clone(),
             // A new run: its own cutoff and rounds. Unhandled feedback of
             // the failed run is carried over as pending. A reused publishing
@@ -1345,6 +1347,13 @@ impl Engine {
             && !self.db.recovery_request_exists(request_id)?
         {
             self.ensure_workspace_free(workflow)?;
+        }
+        if !execution.options.practice() && !self.db.recovery_request_exists(request_id)? {
+            self.ensure_task_folder_free(
+                workflow,
+                execution.workspace.as_deref(),
+                execution.whole_answer,
+            )?;
         }
         if !self.db.recovery_request_exists(request_id)? {
             execution.worktree =
@@ -1397,6 +1406,40 @@ impl Engine {
                 "'{}' {WORKSPACE_BUSY}. Let it finish, or cancel it, before starting another, or give the workflow a project folder.",
                 workflow.name
             )));
+        }
+        Ok(())
+    }
+
+    /// A task that is done again works in the folder that its earlier run left, under a
+    /// workflow of its own (`doTaskAgain` in `do-once.ts`). Only one run at a time may be
+    /// open there, whichever window or device started the other. Folders that people
+    /// chose for their saved workflows are not meant: there runs may meet.
+    fn ensure_task_folder_free(
+        &self,
+        workflow: &Workflow,
+        workspace: Option<&str>,
+        once: bool,
+    ) -> Result<(), EngineError> {
+        let is_once = |run: &crate::db::StoredRun| {
+            (run.execution.file.as_ref()).is_some_and(run_controls::RunFile::is_once)
+        };
+        let mut others = self.db.list_active_runs()?;
+        others.retain(|run| !run.execution.options.practice() && (once || is_once(run)));
+        if others.is_empty() {
+            return Ok(());
+        }
+        let folders = task_folders(workflow, workspace);
+        for run in others {
+            let Some(other) = self.db.get_run_workflow(&run.id)? else {
+                continue;
+            };
+            let theirs = task_folders(&other, run.execution.workspace.as_deref());
+            if folders.iter().any(|folder| theirs.contains(folder)) {
+                return Err(EngineError::Validation(format!(
+                    "'{}' {WORKSPACE_BUSY}. Let it finish, or cancel it, before starting another.",
+                    other.name
+                )));
+            }
         }
         Ok(())
     }
@@ -2204,6 +2247,17 @@ impl Engine {
         if (workspace.is_some() && !options.rehearsal) || (motif && !options.dry_run) {
             self.ensure_workspace_free(workflow)?;
         }
+        let file = self
+            .db
+            .workflow_file_path(&workflow.id)?
+            .map(|path| run_controls::RunFile {
+                name: workflow.name.clone(),
+                path,
+            });
+        let once = file.as_ref().is_some_and(run_controls::RunFile::is_once);
+        if !options.practice() {
+            self.ensure_task_folder_free(workflow, workspace.as_deref(), once)?;
+        }
         let _admitting = self.cancel.flags();
         self.cancel.admit()?;
         // Last before the run exists, so a start refused above never creates a
@@ -2234,14 +2288,6 @@ impl Engine {
                 run_controls::resolve_limits(workflow.limits.as_ref(), options),
             ),
         };
-        let file = self
-            .db
-            .workflow_file_path(&workflow.id)?
-            .map(|path| run_controls::RunFile {
-                name: workflow.name.clone(),
-                path,
-            });
-        let once = file.as_ref().is_some_and(run_controls::RunFile::is_once);
         if by.is_some() {
             // What the workflow does by now can be more than what was allowed.
             crate::other_ais::settle(&self.db)?;
@@ -2265,6 +2311,7 @@ impl Engine {
                 event: event.cloned(),
                 started_by: by.cloned(),
                 file,
+                whole_answer: once,
                 trial: trial.map(|(trial, _)| trial.clone()),
                 alongside,
                 ..RunExecution::default()
@@ -6685,6 +6732,20 @@ fn command_working_dir(task: &TaskInput) -> Option<&str> {
     } else {
         Some(node_dir)
     }
+}
+
+/// The folders that the steps name themselves, and the workspace folder of the run.
+fn task_folders(workflow: &Workflow, workspace: Option<&str>) -> Vec<std::path::PathBuf> {
+    let own = workflow
+        .nodes
+        .iter()
+        .filter_map(|node| node.config.working_dir.as_deref());
+    own.chain(workspace)
+        .map(str::trim)
+        .filter(|folder| !folder.is_empty())
+        .map(std::path::Path::new)
+        .map(|folder| crate::paths::real(folder).unwrap_or_else(|_| folder.to_path_buf()))
+        .collect()
 }
 
 /// The workspace folder of a new run: set when a Command or Agent step has

@@ -139,6 +139,10 @@ pub struct RunExecution {
     /// Orchevia (v1.1.0), or a task that is done once (v1.2.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<RunFile>,
+    /// A task that is done once and that was not asked to end with a short result: its
+    /// whole reply is the answer. Absent in a run of an earlier version, which was asked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub whole_answer: bool,
 }
 /// What a watcher found, as it was when it started the run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

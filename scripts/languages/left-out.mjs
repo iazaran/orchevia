@@ -109,13 +109,7 @@ const TO_AN_AI = {
   'src/lib/run-report.ts': ['FINAL_RESULT_SECTION'],
   'src/lib/taught.ts': ['taughtTask'],
   'src/lib/rehearsal.ts': ['known'],
-  'src/lib/repeated-work.ts': [
-    'FILES_NOTE',
-    'CHANGE_NOTE',
-    'ANSWER_NOTE',
-    'ANSWER_END',
-    'CUT_NOTE',
-  ],
+  'src/lib/repeated-work.ts': ['FILES_NOTE', 'HOW_TO_CHANGE', 'CUT_NOTE'],
   'src/lib/workflow.ts': [
     /^(?:Create a concise|Implement the approved|Review the current) /,
   ],
@@ -263,7 +257,14 @@ const TO_A_PROGRAM = {
   'crates/core/src/nested.rs': [/^\{0\} AND /],
   'crates/core/src/outlook.rs': ['SCOPES', 'AS_TEXT'],
   'crates/core/src/outlook/watch.rs': ['HOST'],
-  'crates/core/src/outputs.rs': ['SKIPPED_DIRS', 'requested_paths'],
+  'crates/core/src/outputs.rs': [
+    'SKIPPED_DIRS',
+    'CHANGE_NOTE',
+    'ANSWER_NOTE',
+    'ANSWER_END',
+    'destinations',
+    'renamed_paths',
+  ],
   'crates/core/src/process/launch.rs': true,
   'crates/core/src/project_detect.rs': ['add', 'run_script', 'detect_from_files'],
   'crates/core/src/github.rs': [
@@ -336,7 +337,12 @@ const TO_A_PROGRAM = {
     'relativeOutput',
     'mockOutputPaths',
   ],
-  'src/lib/outputs.ts': [/^(?:docx|md|mp3|mp4|patch|png) /],
+  'src/lib/outputs.ts': [
+    /^(?:docx|md|mp3|mp4|patch|png) /,
+    'CHANGE_NOTE',
+    'ANSWER_NOTE',
+    'ANSWER_END',
+  ],
   'src/lib/outside.ts': [/^(?:awk|mysql|perl|powershell|python|ruby|sh) /, /^told$/],
   'src/lib/n8n.ts': [
     /^Output of /,

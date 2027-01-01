@@ -116,6 +116,10 @@ pub struct RunFiles {
     /// Named files that could not be verified when a run finished.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<String>,
+    /// Where a task that is done once works, while that folder is there, also when it
+    /// only has files that no list shows. A browser reads from `null` that it is gone:
+    /// an older computer does not know this field.
+    pub task_folder: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -260,32 +264,140 @@ pub fn listed(rel: &Path) -> bool {
         || SCRATCH_EXTENSIONS.contains(&extension(Path::new(name.as_ref())).as_str()))
 }
 
-/// A task that is done again has its earlier answer between these (`changedTask`
-/// in `repeated-work.ts`). Nobody asked for the files that the answer names.
-const EARLIER_ANSWER: [&str; 2] = ["\n<earlier_answer>\n", "\n</earlier_answer>\n"];
+/// What `changedTask` in `repeated-work.ts` writes around the change and the earlier
+/// answer of a task that is done again. Nobody asked for the files that the answer
+/// names. A prompt that only has such tags of its own is read in full.
+const CHANGE_NOTE: &str =
+    "\n\nYou did this task before. The person read your answer and wants this to be different:\n\n";
+const ANSWER_NOTE: &str = "\n\nYour answer so far:\n\n<earlier_answer>\n";
+const ANSWER_END: &str = "\n</earlier_answer>\n\nDo the task again with that change.";
 
 fn without_earlier_answer(prompt: &str) -> std::borrow::Cow<'_, str> {
-    let [from, to] = EARLIER_ANSWER;
-    match (prompt.find(from), prompt.rfind(to)) {
-        (Some(from), Some(to)) if from <= to => {
-            format!("{}{}", &prompt[..from], &prompt[to..]).into()
-        }
-        _ => prompt.into(),
+    let parts = prompt.find(CHANGE_NOTE).and_then(|change| {
+        let from = change + prompt[change..].find(ANSWER_NOTE)?;
+        let to = prompt.rfind(ANSWER_END).filter(|to| from < *to)?;
+        Some((&prompt[..from], &prompt[to..]))
+    });
+    match parts {
+        Some((before, after)) => format!("{before}{after}").into(),
+        None => prompt.into(),
     }
+}
+
+/// The files that a prompt asks for. Without them something is missing.
+fn requested_paths(prompt: &str) -> Vec<String> {
+    let prompt = without_earlier_answer(prompt);
+    let mut paths = destinations(&prompt);
+    let (replaced, _) = renamed_paths(&prompt, &paths);
+    paths.retain(|path| !replaced.contains(path));
+    paths
+}
+
+/// Files that a prompt names and that may be there or not: under the name before a
+/// change, or under the name that only a renaming gives.
+fn optional_paths(prompt: &str) -> BTreeSet<String> {
+    let prompt = without_earlier_answer(prompt);
+    let (mut replaced, others) = renamed_paths(&prompt, &destinations(&prompt));
+    replaced.extend(others);
+    replaced
+}
+
+/// A word without the signs around it.
+fn bare(token: &str) -> &str {
+    token
+        .trim_matches(['"', '\'', '`', '*', ',', ':', ';', '(', ')'])
+        .trim_end_matches('.')
+        .trim_matches(['"', '\'', '`'])
+}
+
+/// "Save it as guide.md instead." and "Rename it to guide.md." give a file another
+/// name. Gives the names before, and new names that no other word asks for. It reads
+/// sentence by sentence and as narrow as the rest: a condition or a "not" changes
+/// nothing. Mirrors `replacedPaths` in `src/lib/outputs.ts`.
+fn renamed_paths(prompt: &str, asked: &[String]) -> (BTreeSet<String>, BTreeSet<String>) {
+    let (mut replaced, mut others) = (BTreeSet::new(), BTreeSet::new());
+    let lower = prompt.to_ascii_lowercase();
+    if !["instead", "rename", "call it", "name it"]
+        .iter()
+        .any(|words| lower.contains(words))
+    {
+        return (replaced, others);
+    }
+    let mut earlier: Vec<String> = Vec::new();
+    for line in prompt.lines() {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        for sentence in tokens.split_inclusive(|word| word.ends_with(['.', ';', '!', '?'])) {
+            let words: Vec<String> = sentence
+                .iter()
+                .map(|word| bare(word).to_ascii_lowercase())
+                .collect();
+            let has = |any: &[&str]| words.iter().any(|word| any.contains(&word.as_str()));
+            let after = |first: &[&str], next: &str| {
+                let mut pairs = words.windows(2);
+                pairs.any(|two| first.contains(&two[0].as_str()) && two[1] == next)
+            };
+            let wanted = destinations(&sentence.join(" "));
+            let mut names = wanted.clone();
+            names.extend(
+                (sentence.iter().map(|word| bare(word)))
+                    .filter(|name| file_token(name) && !wanted.iter().any(|known| known == name))
+                    .map(str::to_string),
+            );
+            let (old, new): (Vec<String>, Vec<String>) = names.into_iter().partition(|name| {
+                earlier.contains(name) || (replaced.contains(name) && !wanted.contains(name))
+            });
+            let refused = wanted.is_empty()
+                && has(&[
+                    "if", "unless", "don't", "never", "avoid", "not", "without", "no",
+                ]);
+            let renames = has(&["rename"]) || after(&["call", "name"], "it");
+            let Some(name) = new
+                .last()
+                .filter(|_| (renames || has(&["instead"])) && !refused)
+            else {
+                replaced.retain(|path| !wanted.contains(path));
+                earlier.extend(
+                    new.into_iter()
+                        .filter(|name| asked.contains(name) && !replaced.contains(name)),
+                );
+                continue;
+            };
+            let alike = |path: &&String| extension(Path::new(path)) == extension(Path::new(name));
+            // "Write it as a table instead of a list" says itself what it replaces.
+            let other = (has(&["rename"]) || after(&["instead"], "of"))
+                && !has(&["it", "this", "that", "file"]);
+            let before: Vec<String> = if !old.is_empty() {
+                old
+            } else if other {
+                Vec::new()
+            } else if earlier.iter().any(|path| alike(&path)) {
+                earlier.iter().filter(alike).cloned().collect()
+            } else if renames || !wanted.is_empty() {
+                earlier.clone()
+            } else {
+                Vec::new()
+            };
+            earlier.retain(|path| !before.contains(path));
+            replaced.extend(before);
+            replaced.retain(|path| !new.contains(path));
+            others.extend(new.iter().filter(|name| !asked.contains(name)).cloned());
+            earlier.extend(new);
+        }
+    }
+    (replaced, others)
 }
 
 /// A name alone never identifies a deliverable. Legacy authoring steps name
 /// files after write verbs. Keep the grammar narrow: a read, a negation or a
 /// new sentence ends a list, and a source in "write ... in source as target"
 /// is not a destination. The mock uses the same examples and rules.
-fn requested_paths(prompt: &str) -> Vec<String> {
+fn destinations(prompt: &str) -> Vec<String> {
     let mut paths = Vec::new();
     let mut writing = false;
     let mut destination = false;
     let mut negated = false;
     let mut conditional = false;
     let mut checking = false;
-    let prompt = without_earlier_answer(prompt);
     let mut words = prompt.split_whitespace();
     while let Some(word) = words.next() {
         let mut token = word.to_string();
@@ -296,10 +408,7 @@ fn requested_paths(prompt: &str) -> Vec<String> {
                 token.push_str(next);
             }
         }
-        let name = token
-            .trim_matches(['"', '\'', '`', '*', ',', ':', ';', '(', ')'])
-            .trim_end_matches('.')
-            .trim_matches(['"', '\'', '`']);
+        let name = bare(&token);
         let lower = name.to_ascii_lowercase();
         let sentence_end = token.ends_with(['.', ';', '!', '?']);
         match lower.as_str() {
@@ -838,6 +947,7 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
                 files: vec![],
                 truncated: false,
                 missing: vec![],
+                task_folder: None,
             },
             known: BTreeSet::new(),
             inputs: BTreeSet::new(),
@@ -932,6 +1042,13 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
                     creator_series(prompt, count)
                         .iter()
                         .map(|name| canonical.join(name))
+                        .filter(|path| shown(&canonical, path)),
+                );
+                let rendered = crate::prompt::render_prompt_lenient(prompt, &vars);
+                candidates.extend(
+                    optional_paths(&rendered)
+                        .iter()
+                        .filter_map(|name| named_result(&folder, &canonical, name))
                         .filter(|path| shown(&canonical, path)),
                 );
             }
@@ -1063,6 +1180,7 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
             files,
             truncated,
             missing,
+            task_folder: task_folder(&run, &workflow),
         },
         known,
         inputs,
@@ -1070,6 +1188,18 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
         since,
         until,
     })
+}
+
+fn task_folder(run: &crate::db::StoredRun, workflow: &Workflow) -> Option<String> {
+    run.execution.file.as_ref().filter(|file| file.is_once())?;
+    let own = workflow
+        .nodes
+        .iter()
+        .filter_map(|node| node.config.working_dir.as_deref())
+        .map(str::trim)
+        .find(|folder| !folder.is_empty());
+    let folder = own.or(run.execution.workspace.as_deref())?;
+    Path::new(folder).is_dir().then(|| folder.to_string())
 }
 
 /// Text formats that are reports rather than logs or code.
@@ -1206,6 +1336,7 @@ pub fn list_changed_files(db: &SqliteDb, run_id: &str) -> Result<RunFiles, Strin
         files,
         truncated,
         missing: vec![],
+        task_folder: None,
     })
 }
 
@@ -1479,6 +1610,12 @@ mod tests {
                 assert_eq!(
                     serde_json::json!(requested_paths(prompt)),
                     case["paths"],
+                    "{prompt}"
+                );
+                let optional = case.get("optional").cloned();
+                assert_eq!(
+                    serde_json::json!(optional_paths(prompt)),
+                    optional.unwrap_or_else(|| serde_json::json!([])),
                     "{prompt}"
                 );
             } else {
@@ -2336,6 +2473,43 @@ mod tests {
         assert!(open_run_file(&db, "legacy", path, true).is_err());
         assert!(save_run_file(&db, "legacy", path, &copy).is_err());
         assert_eq!(std::fs::read(&copy).unwrap(), b"result");
+    }
+
+    /// The first run wrote `setup.md`, then somebody wanted another name for it.
+    #[test]
+    fn a_file_under_the_name_before_a_change_is_listed_but_not_missing() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
+        let mut author = step("a", NodeKind::Agent, None);
+        author.config.prompt =
+            Some("Save the setup as setup.md.\n\nSave it as guide.md instead.".into());
+        let wf = workflow(vec![author], Some(root.to_str().unwrap()));
+        for (run, written) in [
+            ("renamed", vec!["guide.md"]),
+            ("both", vec!["guide.md", "setup.md"]),
+        ] {
+            record_run(&db, &wf, run);
+            for name in &written {
+                std::fs::write(root.join(name), run).unwrap();
+            }
+            result(&db, run, "a", "Done.");
+            db.finish_run(run, crate::db::RunStatus::Succeeded).unwrap();
+            let listing = list_run_files(&db, run).unwrap();
+            let mut names: Vec<_> = listing.files.iter().map(|f| &f.rel_path).collect();
+            names.sort();
+            assert_eq!(names, written, "{run}");
+            assert!(listing.missing.is_empty(), "{:?}", listing.missing);
+            for name in written {
+                std::fs::remove_file(root.join(name)).unwrap();
+            }
+        }
+        // The new name is what somebody asked for.
+        record_run(&db, &wf, "none");
+        result(&db, "none", "a", "Done.");
+        db.finish_run("none", crate::db::RunStatus::Succeeded)
+            .unwrap();
+        assert_eq!(list_run_files(&db, "none").unwrap().missing, ["guide.md"]);
     }
 
     #[test]

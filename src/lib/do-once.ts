@@ -160,21 +160,21 @@ export async function doTaskAgain(
   if (task === null || profileId === undefined)
     throw new Error('This run has no task that can be done again.');
   const backend = getBackend();
-  // Its files are where it left them. Without any, the folder is gone by now.
-  const left = async (): Promise<string | undefined> => {
-    const all = await Promise.all([
-      backend.listRunFiles(run.id),
-      backend.listChangedFiles(run.id),
-    ]);
-    return all.flatMap(({ files }) => files)[0]?.folder;
-  };
+  // Its files are where it left them, also those that no list shows. A folder that
+  // stayed empty is gone by now.
+  const { taskFolder, files } = await backend.listRunFiles(run.id);
+  /** An older computer says it only with the files that it lists. */
+  const byFiles = async (): Promise<string | undefined> =>
+    task.step.config.workingDir ??
+    [...files, ...(await backend.listChangedFiles(run.id)).files][0]?.folder;
+  const folder = taskFolder === undefined ? await byFiles() : (taskFolder ?? undefined);
   const { runId } = await backend.doOnce(
     taskWorkflow({
       name: workflow.name,
       prompt: changedTask(task.prompt, answer, change),
       inputs: [],
       profileId,
-      folder: task.step.config.workingDir ?? (await left()),
+      folder,
       files: task.files,
     }),
   );

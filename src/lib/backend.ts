@@ -3746,6 +3746,9 @@ class MockBackend implements Backend {
       runOptions.dryRun === true ? null : this.mockWorkspaceOf(wf.definition);
     if ((workspace !== null && !runOptions.rehearsal) || (motif && !runOptions.dryRun))
       this.ensureMockWorkspaceFree(workflowId, wf.definition.name);
+    const once = file?.path === '';
+    if (!runOptions.dryRun && !runOptions.rehearsal)
+      this.ensureMockTaskFolderFree(wf.definition, workspace ?? undefined, once);
     // A dry run simulates steps, so it neither reads nor adds to memory.
     let memory: RunMemory | null = past?.memory ?? null;
     if (runOptions.dryRun !== true && !motif && past === undefined) {
@@ -3802,6 +3805,7 @@ class MockBackend implements Backend {
         ...(worktree === undefined ? {} : { worktree }),
         ...(memory === null ? {} : { memory }),
         ...(file === undefined ? {} : { file }),
+        ...(once && { wholeAnswer: true }),
         ...(past === undefined ? {} : { trial: past.trial }),
         ...(alongside === undefined ? {} : { alongside }),
         language: this.languageAtStart(nested?.origin.parentRunId),
@@ -6098,6 +6102,8 @@ class MockBackend implements Backend {
         : (source.execution?.workspace ?? this.mockWorkspaceOf(workflow) ?? undefined);
     if ((workspace !== undefined || isMotif(workflow)) && !isPractice(source))
       this.ensureMockWorkspaceFree(source.workflowId, workflow.name);
+    const once = source.execution?.file?.path === '';
+    if (!isPractice(source)) this.ensureMockTaskFolderFree(workflow, workspace, once);
     const worktree = this.recoveredWorktree(
       source,
       workflow,
@@ -6117,6 +6123,7 @@ class MockBackend implements Backend {
       ...(source.execution?.file === undefined
         ? {}
         : { file: { ...source.execution.file } }),
+      ...(once && { wholeAnswer: true }),
       // The same memory text: a recovery continues what the failed run knew.
       ...(source.execution?.memory === undefined
         ? {}
@@ -8012,6 +8019,48 @@ class MockBackend implements Backend {
       );
   }
 
+  /** One open run in the folder of a task (mirrors `ensure_task_folder_free`). */
+  private ensureMockTaskFolderFree(
+    workflow: Workflow,
+    workspace: string | undefined,
+    once: boolean,
+  ): void {
+    const foldersOf = (one: Workflow, own: string | undefined): string[] =>
+      [...one.nodes.map((node) => node.config.workingDir), own]
+        .map((folder) => (folder ?? '').trim())
+        .filter((folder) => folder !== '');
+    const folders = foldersOf(workflow, workspace);
+    for (const run of this.runs) {
+      const other = this.runWorkflows.get(run.id);
+      if (
+        other !== undefined &&
+        (run.status === 'running' || run.status === 'paused') &&
+        !isPractice(run) &&
+        (once || run.execution?.file?.path === '') &&
+        foldersOf(other, run.execution?.workspace).some((one) => folders.includes(one))
+      )
+        throw new Error(
+          `'${other.name}' already has a run open in its workspace folder. Let it finish, or cancel it, before starting another.`,
+        );
+    }
+  }
+
+  /** Where a task that is done once works. The preview knows a folder by the files
+   * that a run wrote there. */
+  private mockTaskFolder(runId: string): string | null {
+    const run = this.runs.find((one) => one.id === runId);
+    if (run?.execution?.file?.path !== '') return null;
+    const own = this.runWorkflows
+      .get(runId)
+      ?.nodes.map((node) => (node.config.workingDir ?? '').trim())
+      .find((folder) => folder !== '');
+    const folder = own ?? run.execution.workspace;
+    const files = [...this.runFiles.values()].flat();
+    return folder !== undefined && files.some((file) => file.folder === folder)
+      ? folder
+      : null;
+  }
+
   /** A folderless step that really works in the workspace (mirrors `step_uses_workspace`). */
   private mockStepUsesWorkspace(workflow: Workflow, node: WorkflowNode): boolean {
     if (!['command', 'agent', 'file'].includes(node.type)) return false;
@@ -8188,7 +8237,7 @@ class MockBackend implements Backend {
   }
 
   async listRunFiles(runId: string): Promise<RunFiles> {
-    return this.mockOutputs(runId);
+    return { ...this.mockOutputs(runId), taskFolder: this.mockTaskFolder(runId) };
   }
 
   async listChangedFiles(runId: string): Promise<RunFiles> {
