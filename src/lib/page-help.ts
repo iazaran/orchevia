@@ -40,7 +40,7 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       },
       {
         want: 'Have it done again and again',
-        how: 'Write it in the box and choose Draft a workflow. Your AI prepares the steps, and you check them before anything runs.',
+        how: 'Write it in the box and choose Build with AI. Your AI builds the steps, and you check them before anything runs. You can also choose it first and get help with the words.',
         point: 'home-draft',
       },
       {

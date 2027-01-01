@@ -35,6 +35,8 @@ import type {
   Workflow,
 } from './lib/workflow';
 import { errorMessage, isSaveConflict } from './lib/errors';
+import type { BuildStart } from './lib/build-start';
+import { readStartWishes, withStartWish, type StartWishes } from './lib/start-wishes';
 import { isTextField } from './lib/shortcuts';
 import { beginUiMode } from './lib/ui-mode';
 import { recordStep, takeStep, validSteps, type UndoSteps } from './lib/undo';
@@ -242,6 +244,9 @@ interface AppState {
   /** A schedule or watcher that another page began, for its form. */
   pendingAutomation: AutomationIntent | null;
   setPendingAutomation: (intent: AutomationIntent | null) => void;
+  /** How new workflows should start, until that is set up. */
+  startWishes: StartWishes;
+  setStartWish: (workflowId: string, start: BuildStart | null) => void;
   pendingIntent: WorkflowIntent | null;
   setPendingIntent: (intent: WorkflowIntent | null) => void;
   /** What is typed in the box of Home. It stays there while other pages are open. */
@@ -582,6 +587,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
   typedRequests: {},
   typedTasks: {},
   startingTask: false,
+  startWishes: readStartWishes(),
+  setStartWish: (workflowId, start) => {
+    set(({ startWishes }) => ({
+      startWishes: withStartWish(startWishes, workflowId, start),
+    }));
+  },
   pendingIntent: null,
   setPendingIntent: (pendingIntent) => {
     const { kind } = pendingIntent ?? {};

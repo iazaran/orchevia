@@ -7,6 +7,8 @@ import { allNames, doneAgain, doneAgainAsBefore, goOn, showStarted } from '../li
 import { readableText } from '../lib/plain-condition';
 import { canOnlyRead, canRehearse } from '../lib/rehearsal';
 import { isElsewhere } from '../lib/ai-services';
+import { BuildHelp, StartField, StartOffer } from './BuildWithAi';
+import { startForDraft, startInText, type BuildStart } from '../lib/build-start';
 import { HelpMark } from './HelpMark';
 import { AlongsideCard } from './Alongside';
 import { DraftAiShare } from './DraftAiShare';
@@ -480,11 +482,16 @@ export function WorkflowsView(): React.JSX.Element {
     const { typedRequests } = useAppStore.getState();
     if (intent?.kind === 'repair')
       return typedRequests[requestKey(intent.workflowId, intent.runId)];
-    return intent?.kind === 'generate' ? undefined : typedRequests[requestKey()];
+    return intent?.kind === 'generate' && intent.goal !== ''
+      ? undefined
+      : typedRequests[requestKey()];
   });
   const [goal, setGoal] = useState(
-    intent?.kind === 'generate' ? intent.goal : (kept?.goal ?? ''),
+    intent?.kind === 'generate' && intent.goal !== '' ? intent.goal : (kept?.goal ?? ''),
   );
+  // The words say when it starts until the person chooses.
+  const [startPick, setStartPick] = useState<BuildStart | null>(null);
+  const start = useMemo(() => startPick ?? startInText(goal), [startPick, goal]);
   // A new goal always starts without local project data. Only editing the
   // same request retains its folder, branch and input values.
   const [genRepoDir, setGenRepoDir] = useState(
@@ -807,8 +814,15 @@ export function WorkflowsView(): React.JSX.Element {
     [goalInputs],
   );
   const request = useMemo(
-    () => generationRequest(goal, declaredInputs, assistanceBase ? assistanceMode : null),
-    [goal, declaredInputs, assistanceBase, assistanceMode],
+    () =>
+      generationRequest(
+        goal,
+        declaredInputs,
+        assistanceBase ? assistanceMode : null,
+        null,
+        startForDraft(start),
+      ),
+    [goal, declaredInputs, assistanceBase, assistanceMode, start],
   );
   const requestLength = useMemo(() => Array.from(request).length, [request]);
 
@@ -1344,6 +1358,7 @@ export function WorkflowsView(): React.JSX.Element {
       declaredInputs,
       assistanceBase ? assistanceMode : null,
       lines.join('\n'),
+      startForDraft(start),
     );
   }, [
     preview,
@@ -1353,6 +1368,7 @@ export function WorkflowsView(): React.JSX.Element {
     declaredInputs,
     assistanceBase,
     assistanceMode,
+    start,
   ]);
   const repairLength = useMemo(
     () => (repairRequest ? Array.from(repairRequest).length : 0),
@@ -1718,7 +1734,11 @@ export function WorkflowsView(): React.JSX.Element {
             : await saveActiveWorkflow(workflow, undefined, 'refine');
         if (!stored) throw new Error('This workflow cannot be changed any more.');
         committed = true;
-        if (assistanceBase === null) tellLeftOut(workflow, stored);
+        if (assistanceBase === null) {
+          tellLeftOut(workflow, stored);
+          useAppStore.getState().setStartWish(stored.id, start);
+          setStartPick(null);
+        }
         if (created.length > 0) await refreshProfiles();
         await backend
           .markGenerationStatus(preview.generationId, 'accepted')
@@ -2295,7 +2315,7 @@ export function WorkflowsView(): React.JSX.Element {
           title: 'Show two answers, and Orchevia finds the rule. It needs no AI.',
           onSelect: () => useAppStore.getState().setTeachOpen(true),
         },
-        { id: 'generate', label: 'Generate', icon: 'sparkle', onSelect: generate },
+        { id: 'generate', label: 'Build with AI', icon: 'sparkle', onSelect: generate },
         {
           id: 'refine',
           label: 'Refine',
@@ -2409,12 +2429,12 @@ export function WorkflowsView(): React.JSX.Element {
               )}
             {mayEdit() && (
               <button
-                className={compact ? 'btn btn-icon' : 'btn'}
-                aria-label={compact ? 'Generate' : undefined}
-                title="Say what you want, and your AI drafts the workflow"
+                className={compact ? 'btn btn-icon btn-build' : 'btn btn-build'}
+                aria-label={compact ? 'Build with AI' : undefined}
+                title="Describe your work, and your AI builds the workflow"
                 onClick={generate}
               >
-                {compact ? <Icon name="sparkle" /> : '✦ Generate'}
+                {compact ? <Icon name="sparkle" /> : '✦ Build with AI'}
               </button>
             )}
           </div>
@@ -2789,6 +2809,9 @@ export function WorkflowsView(): React.JSX.Element {
           />
         </div>
       )}
+      {active !== null && overlayRunId === null && version === null && (
+        <StartOffer workflow={active} />
+      )}
       {overlayRunId !== null && (
         <div style={{ padding: '12px 20px 0' }}>
           <Notice inline>
@@ -2827,7 +2850,7 @@ export function WorkflowsView(): React.JSX.Element {
         <Modal
           label={
             assistanceBase === null
-              ? 'Generate workflow'
+              ? 'Build with AI'
               : repairing
                 ? 'Suggest a repair'
                 : 'Refine workflow'
@@ -2843,11 +2866,11 @@ export function WorkflowsView(): React.JSX.Element {
             hidden={preview !== null}
             className="generator-panel"
             role="form"
-            aria-label="Generate workflow"
+            aria-label="Build with AI"
           >
             <h2 className="modal-title" title={assistanceBase?.name}>
               {assistanceBase === null
-                ? 'Generate workflow'
+                ? 'Build with AI'
                 : `${repairing ? 'Repair' : 'Refine'}: ${assistanceBase.name}`}
             </h2>
             <div className="modal-body">
@@ -2885,7 +2908,7 @@ export function WorkflowsView(): React.JSX.Element {
               <div className="generator-goal-head">
                 <label className="generator-label" htmlFor="gen-goal">
                   {assistanceBase === null
-                    ? 'Describe what you want to do'
+                    ? 'Describe your work in your own words'
                     : repairing
                       ? 'What do you know about it? (optional)'
                       : 'What should change? (optional)'}
@@ -2915,6 +2938,23 @@ export function WorkflowsView(): React.JSX.Element {
                 readOnly={generating || acceptingPreview}
                 onChange={(e) => setGoal(e.target.value)}
               />
+              {assistanceBase === null && (
+                <>
+                  <BuildHelp
+                    goal={goal}
+                    disabled={generating || acceptingPreview}
+                    onGoal={(next) => {
+                      setGoal(next);
+                      requestInput.current?.focus();
+                    }}
+                  />
+                  <StartField
+                    start={start}
+                    disabled={generating || acceptingPreview}
+                    onStart={setStartPick}
+                  />
+                </>
+              )}
               {assistanceBase === null && preview === null && !generating && (
                 <SimilarStarts
                   goal={goal}
@@ -3192,16 +3232,29 @@ export function WorkflowsView(): React.JSX.Element {
               )}
               {preview === null && generationError}
               {preview === null && lastGenError !== null && repairButton}
+              {!generating && missingDrafter && !waitingForTools && (
+                <button
+                  type="button"
+                  className="btn btn-ghost build-missing"
+                  onClick={() => {
+                    const choice = document.getElementById('gen-drafter');
+                    choice?.scrollIntoView({ block: 'start' });
+                    choice?.focus();
+                  }}
+                >
+                  First choose or install an AI
+                </button>
+              )}
               {!generating && (
                 <button
-                  className="btn btn-primary btn-generate"
+                  className={`btn ${assistanceBase === null ? 'btn-build' : 'btn-primary'} btn-generate`}
                   disabled={
                     acceptingPreview || missingDrafter || checkingTools || waitingForTools
                   }
                   onClick={() => generateFromGoal()}
                 >
                   {assistanceBase === null
-                    ? '✦ Generate'
+                    ? '✦ Build it'
                     : repairing
                       ? 'Suggest a repair'
                       : assistanceMode === 'arrange'

@@ -528,7 +528,7 @@ describe('Workflows view', () => {
         screen.getByRole('button', { name });
       const more = button('More workflow actions');
       await checkDialog(user, more, 'Sample workflows', 'Samples…');
-      await checkDialog(user, button('✦ Generate'), 'Generate workflow');
+      await checkDialog(user, button('✦ Build with AI'), 'Build with AI');
       await checkDialog(user, button('✦ Refine'), 'Refine workflow');
       await checkDialog(user, more, 'Save workflow as template', 'Save as template');
       await checkDialog(user, more, 'The workflow as text', 'Edit as JSON');

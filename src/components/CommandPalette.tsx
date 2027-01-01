@@ -398,8 +398,8 @@ export function CommandPalette({
             },
             {
               id: 'action-draft',
-              label: `Draft a workflow: “${trimmed}”`,
-              group: 'Generate',
+              label: `Build with AI: “${trimmed}”`,
+              group: 'Build with AI',
               icon: 'sparkle',
               run: () => {
                 useAppStore

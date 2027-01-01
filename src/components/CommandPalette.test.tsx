@@ -91,7 +91,7 @@ it('drafts a workflow from the same text', () => {
   fireEvent.change(screen.getByRole('combobox'), {
     target: { value: 'Collect the news of my town' },
   });
-  fireEvent.click(screen.getByRole('option', { name: /Draft a workflow/ }));
+  fireEvent.click(screen.getByRole('option', { name: /Build with AI/ }));
   expect(useAppStore.getState().pendingIntent).toEqual({
     kind: 'generate',
     goal: 'Collect the news of my town',
@@ -126,7 +126,7 @@ describe('business apps', () => {
     render(<CommandPalette onClose={vi.fn()} onOpenWizard={vi.fn()} />);
     type('Who owes me money?');
     const actions = found().findIndex((name) => name.startsWith('List unpaid invoices'));
-    const draft = found().findIndex((name) => name.startsWith('Draft a workflow'));
+    const draft = found().findIndex((name) => name.startsWith('Build with AI'));
     expect(actions).toBeGreaterThanOrEqual(0);
     expect(actions).toBeLessThan(draft);
   });

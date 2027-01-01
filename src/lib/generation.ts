@@ -379,6 +379,8 @@ export function generationRequest(
   inputs: readonly DeclaredInput[],
   mode: AssistanceMode | null,
   repair?: string | null,
+  /** How it starts (`startForDraft`), for a new workflow. */
+  start = '',
 ): string {
   let request = goal.trim();
   if (mode === 'repair')
@@ -400,6 +402,7 @@ export function generationRequest(
       'and declare each one you use in top-level "inputs": ' +
       lines.join(', ');
   }
+  if (start !== '' && request !== '' && mode === null) request += `\n\n${start}`;
   if (repair) {
     request +=
       '\n\nRepair round: the previous proposal had these problems. Fix EVERY item and keep everything else valid:\n' +

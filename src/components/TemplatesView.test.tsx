@@ -647,7 +647,7 @@ it('offers shortcuts that need no AI and can turn an empty search result into a 
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   const search = screen.getByLabelText('Search templates');
   fireEvent.change(search, { target: { value: 'prepare a store opening speech' } });
-  await user.click(screen.getByRole('button', { name: 'Draft from this search' }));
+  await user.click(screen.getByRole('button', { name: 'Build with AI' }));
   expect(useAppStore.getState()).toMatchObject({
     view: 'workflows',
     pendingIntent: { kind: 'generate', goal: 'prepare a store opening speech' },

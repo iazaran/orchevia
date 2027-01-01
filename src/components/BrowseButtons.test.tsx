@@ -261,7 +261,7 @@ it('checks again before starting or drafting if undo restored the sample after a
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   expect(box).toHaveValue(draft);
   expect(useAppStore.getState().homeFiles).toEqual(files);
-  fireEvent.click(button('Draft a workflow'));
+  fireEvent.click(button('Build with AI'));
   fireEvent.click(await screen.findByRole('button', { name: 'Use my files' }));
   await waitFor(() => expect(box.value).not.toContain('summer fair'));
   expect(box.value).toContain('meeting notes');

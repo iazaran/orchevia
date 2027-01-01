@@ -252,7 +252,9 @@ it('opens the next step without starting anything', async () => {
 
   act(() => useAppStore.setState({ view: 'advisor' }));
   await user.click(button('More for Invoice … Mill.pdf'));
-  await user.click(screen.getByRole('menuitem', { name: 'Draft a workflow for it' }));
+  await user.click(
+    screen.getByRole('menuitem', { name: 'Build a workflow for it with AI' }),
+  );
   await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
   const intent = useAppStore.getState().pendingIntent;
   if (intent?.kind !== 'generate') throw new Error('No draft was asked for.');

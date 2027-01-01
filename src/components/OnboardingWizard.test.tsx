@@ -599,7 +599,7 @@ it('creates and opens the First Workflow from the last step', async () => {
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Step 7: Ready' }));
   // Drafting needs an AI first.
-  expect(screen.getByRole('button', { name: 'Draft a workflow' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Build with AI' })).toBeDisabled();
   const before = (await backend.listWorkflows()).length;
   await user.click(screen.getByRole('button', { name: 'Create and open it' }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -639,7 +639,7 @@ it('hands a goal or an idea to Workflows to draft', async () => {
   render(<OnboardingWizard onClose={onClose} />);
   await user.click(screen.getByRole('button', { name: 'Step 7: Ready' }));
   await user.type(screen.getByLabelText('What you want done'), 'Summarize my notes');
-  await user.click(screen.getByRole('button', { name: 'Draft a workflow' }));
+  await user.click(screen.getByRole('button', { name: 'Build with AI' }));
   await waitFor(() =>
     expect(useAppStore.getState().pendingIntent).toEqual({
       kind: 'generate',
@@ -1003,7 +1003,7 @@ it('can start locally and never invents a provider if no AI was selected', async
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Try a sample without AI' }));
   expect(screen.getByRole('button', { name: 'Create and open it' })).toBeEnabled();
-  expect(screen.getByRole('button', { name: 'Draft a workflow' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Build with AI' })).toBeDisabled();
   await user.click(screen.getByRole('button', { name: 'Step 4: Your setup' }));
   expect(screen.getByText(/No new AI helpers/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Set it up' }));
@@ -1063,7 +1063,7 @@ it('finds another CLI, rechecks just tools and uses the chosen one even with a b
   expect(await backend.listAgentProfiles()).toHaveLength(made.length);
   await user.click(screen.getByRole('button', { name: 'Step 7: Ready' }));
   await user.click(screen.getByRole('button', { name: /Try meeting notes/ }));
-  await user.click(screen.getByRole('button', { name: 'Draft a workflow' }));
+  await user.click(screen.getByRole('button', { name: 'Build with AI' }));
   await waitFor(() =>
     expect(useAppStore.getState().pendingIntent).toMatchObject({
       kind: 'generate',
@@ -1149,7 +1149,7 @@ it('lets someone with another profile draft when their preferred tool needs inst
   await user.click(screen.getByRole('button', { name: 'Step 7: Ready' }));
   expect(screen.getByText(/Choose another helper/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: /Try meeting notes/ }));
-  await user.click(screen.getByRole('button', { name: 'Draft a workflow' }));
+  await user.click(screen.getByRole('button', { name: 'Build with AI' }));
   await waitFor(() =>
     expect(useAppStore.getState().pendingIntent?.kind).toBe('generate'),
   );

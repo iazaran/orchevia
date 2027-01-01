@@ -69,7 +69,7 @@ it('keeps drafts and attention visible while switching the amount shown on Home'
   render(<HomeView />);
   const box = screen.getByLabelText('Describe what you want done');
   expect(screen.getByRole('heading', { name: 'Needs you' })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Draft a workflow' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Build with AI' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Apps' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Teach by example' })).toBeVisible();
   expect(
@@ -121,8 +121,14 @@ it('drafts a typed goal in the generator and starts from a kind of work', () => 
   seed();
   render(<HomeView />);
   const goal = screen.getByLabelText('Describe what you want done');
-  const draft = screen.getByRole('button', { name: /Draft a workflow/ });
-  expect(draft).toBeDisabled();
+  const draft = screen.getByRole('button', { name: /Build with AI/ });
+  // Without a text it opens too, and helps to find the words.
+  fireEvent.click(draft);
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'workflows',
+    pendingIntent: { kind: 'generate', goal: '' },
+  });
+  useAppStore.setState({ view: 'home', pendingIntent: null });
   fireEvent.click(screen.getByRole('button', { name: /Turn meeting notes/ }));
   expect(goal).toHaveValue('Turn meeting notes into action items and a follow-up email');
   fireEvent.click(draft);
@@ -906,7 +912,7 @@ it('finds views, workflows, templates and drafts from a long query', () => {
   expect(useAppStore.getState().templateQuery).toBe('Social Video Cuts');
 
   fireEvent.change(box, { target: { value: 'summarize my inbox every morning' } });
-  const draft = screen.getByRole('option', { name: /Draft a workflow/ });
+  const draft = screen.getByRole('option', { name: /Build with AI/ });
   fireEvent.click(draft);
   expect(useAppStore.getState().pendingIntent).toEqual({
     kind: 'generate',
@@ -1002,7 +1008,7 @@ it('shows ideas and ready-made workflows for the person’s work', async () => {
     goal: 'Build a 5-day Rome itinerary',
   });
   expect(useAppStore.getState()).toMatchObject({ view: 'workflows', ...box });
-  fireEvent.click(screen.getByRole('button', { name: 'Draft a workflow' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Build with AI' }));
   expect(useAppStore.getState()).toMatchObject({ homeTask: '', homeFiles: [] });
   expect(useAppStore.getState().pendingIntent).toMatchObject({
     goal: expect.stringContaining('invoices.pdf') as string,
@@ -1175,16 +1181,16 @@ it('knows the work as soon as the first task closes, and still offers the setup'
 it('names the key for a draft only where there is a keyboard', () => {
   __setMockBackendForTests();
   const { unmount } = render(<HomeView />);
-  expect(screen.getByText(/Draft a workflow/, { selector: 'span' })).toHaveTextContent(
-    'Draft a workflow ( Ctrl + Enter ) and check it before it runs.',
+  expect(screen.getByText(/Build with AI/, { selector: 'span' })).toHaveTextContent(
+    'Does the work come back? Build with AI ( Ctrl + Enter ), and check the steps before they run.',
   );
   unmount();
   vi.stubGlobal('matchMedia', (query: string) =>
     Object.assign(new EventTarget(), { matches: query === TOUCH }),
   );
   render(<HomeView />);
-  expect(screen.getByText(/Draft a workflow/, { selector: 'span' })).toHaveTextContent(
-    'Draft a workflow and check it before it runs.',
+  expect(screen.getByText(/Build with AI/, { selector: 'span' })).toHaveTextContent(
+    'Does the work come back? Build with AI, and check the steps before they run.',
   );
   vi.unstubAllGlobals();
 });

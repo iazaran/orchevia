@@ -60,6 +60,7 @@ import {
 } from '../lib/personal';
 import { setupQuestionsLeft } from '../lib/onboarding';
 import { exampleTasks, firstTasks } from '../lib/role-examples';
+import { openBuilder } from './BuildWithAi';
 import { readLocal, writeLocal } from '../lib/storage';
 import { useSimple } from '../lib/ui-mode';
 import { CloseButton } from './CloseButton';
@@ -894,6 +895,11 @@ export function HomeView(): React.JSX.Element {
   };
   /** The task in the box with its files. A suggestion leaves both alone. */
   const draftTask = (): void => {
+    // Without a text, the window helps to find the words.
+    if (goal.trim() === '' && useAppStore.getState().homeFiles.length === 0) {
+      openBuilder();
+      return;
+    }
     if (goal.trim() === '' || checkExampleFiles()) return;
     draft(goal, useAppStore.getState().homeFiles);
     setGoal('', null);
@@ -1325,12 +1331,11 @@ export function HomeView(): React.JSX.Element {
                     </button>
                     <button
                       type="button"
-                      className={simple ? 'choice-card' : 'btn'}
+                      className={simple ? 'choice-card choice-build' : 'btn btn-build'}
                       aria-labelledby={simple ? 'home-plan-label' : undefined}
                       aria-describedby={simple ? 'home-plan' : undefined}
                       data-help="home-draft"
-                      title="An AI plans the steps, and you check them before anything runs"
-                      disabled={goal.trim() === ''}
+                      title="Your AI builds the steps, and you check them before anything runs"
                       onClick={draftTask}
                     >
                       {simple ? (
@@ -1339,15 +1344,15 @@ export function HomeView(): React.JSX.Element {
                             <Icon name="sparkle" />
                           </span>
                           <span className="choice-card-text">
-                            <strong id="home-plan-label">Draft a workflow</strong>
+                            <strong id="home-plan-label">Build with AI</strong>
                             <span id="home-plan">
-                              Review the steps before you run them. Reuse them later.
+                              Describe work that comes back. Your AI builds the steps.
                             </span>
                           </span>
                         </>
                       ) : (
                         <>
-                          <Icon name="sparkle" size={15} /> Draft a workflow
+                          <Icon name="sparkle" size={15} /> Build with AI
                         </>
                       )}
                     </button>
@@ -1382,17 +1387,17 @@ export function HomeView(): React.JSX.Element {
                   {!simple &&
                     (touch ? (
                       <span className="field-hint home-shortcut">
-                        A task with several steps? Draft a workflow and check it before it
-                        runs.
+                        Does the work come back? Build with AI, and check the steps before
+                        they run.
                       </span>
                     ) : (
                       <span className="field-hint home-shortcut">
-                        A task with several steps? Draft a workflow (
+                        Does the work come back? Build with AI (
                         <kbd>
                           {windowSystem() === 'macos' ? '⌘' : shown('Ctrl')} +{' '}
                           {shown('Enter')}
                         </kbd>
-                        ) and check it before it runs.
+                        ), and check the steps before they run.
                       </span>
                     ))}
                 </div>

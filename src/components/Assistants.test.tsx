@@ -561,14 +561,14 @@ describe('for work that has no assistant', () => {
     await show({ roles: ['designer'], tasks: [] });
     const idea = WORK_ROLES.find(({ id }) => id === 'designer')?.ideas[0] ?? '';
     expect(screen.getByText(new RegExp(idea.slice(0, 40)))).toBeVisible();
-    await userEvent.click(button('Draft a workflow with AI'));
+    await userEvent.click(button('Build with AI'));
     expect(useAppStore.getState()).toMatchObject({
       view: 'workflows',
       pendingIntent: { kind: 'generate', goal: idea },
     });
     cleanup();
     await show({ roles: ['designer'], tasks: [], ideas: ['Sort my photos'] });
-    await userEvent.click(button('Draft a workflow with AI'));
+    await userEvent.click(button('Build with AI'));
     expect(useAppStore.getState().pendingIntent).toEqual({
       kind: 'generate',
       goal: 'Sort my photos',

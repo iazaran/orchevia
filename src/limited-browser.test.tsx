@@ -173,7 +173,7 @@ it('starts a new paired browser in Simple even with past runs and remembers its 
     await user.click(screen.getByRole('radio', { name }));
     expect(await screen.findByRole('region', { name: 'Usage this month' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Browse templates' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Draft a workflow/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Build with AI/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Teach by example' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Answer setup questions' })).toBeNull();
   }

@@ -20,6 +20,7 @@ import {
   withAnswerLanguage,
   type AnswerLanguage,
 } from '../lib/answer-language';
+import { BuildOffer, openBuilder } from './BuildWithAi';
 import { HelpMark } from './HelpMark';
 import { AnswerLanguageField } from './AnswerLanguage';
 import { StepAppPicker } from './StepAppPicker';
@@ -811,6 +812,7 @@ export function TemplatesView(): React.JSX.Element {
             }}
           />
         )}
+        {query.trim() === '' && <BuildOffer />}
         <div className="template-filters">
           <label className="sr-only" htmlFor="template-search">
             Search templates
@@ -921,7 +923,7 @@ export function TemplatesView(): React.JSX.Element {
                 <div className="empty-state">
                   <strong>No template fits.</strong>
                   <p className="field-hint">
-                    Try another word or start from your own idea.
+                    Try another word, or let your AI build it from what you typed.
                   </p>
                   <div className="template-actions">
                     <button
@@ -937,15 +939,10 @@ export function TemplatesView(): React.JSX.Element {
                     {query.trim() && (
                       <button
                         type="button"
-                        className="btn btn-primary"
-                        onClick={() => {
-                          useAppStore
-                            .getState()
-                            .setPendingIntent({ kind: 'generate', goal: query.trim() });
-                          setView('workflows');
-                        }}
+                        className="btn btn-build"
+                        onClick={() => openBuilder(query.trim())}
                       >
-                        Draft from this search
+                        <Icon name="sparkle" size={15} /> Build with AI
                       </button>
                     )}
                   </div>
@@ -989,6 +986,9 @@ export function TemplatesView(): React.JSX.Element {
                 </p>
               )}
               <div className="tool-grid">{mine.map((t) => renderCard(t, false))}</div>
+              {query.trim() !== '' && builtins.length + mine.length > 0 && (
+                <BuildOffer goal={query.trim()} />
+              )}
             </>
           );
         })()}

@@ -1671,14 +1671,14 @@ function ReadyStep({
             }}
           />
           <button
-            className="btn"
+            className="btn btn-build"
             disabled={!canDraft || goal.trim() === ''}
             title={canDraft ? undefined : 'Set up your AI first (Your setup step).'}
             onClick={() => {
               draft(goal);
             }}
           >
-            Draft a workflow
+            Build with AI
           </button>
         </section>
         <section className="tool-card wizard-card" aria-labelledby="setup-first-title">
