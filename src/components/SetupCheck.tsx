@@ -239,7 +239,7 @@ export function SetupCheckPanel({
   // the button.
   const [asked, setAsked] = useState(false);
   if (profiles.length === 0)
-    return <p className="field-hint">Add an AI on this page, then check it here.</p>;
+    return <p className="field-hint">Connect an AI on this page, then check it here.</p>;
   return (
     <div className="setup-check-panel">
       <p className="field-hint section-hint">

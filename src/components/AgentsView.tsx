@@ -190,7 +190,7 @@ export function AgentsView(): React.JSX.Element {
   const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState<(typeof AGENT_FILTERS)[number]['value']>('all');
   const [refreshing, setRefreshing] = useState(false);
-  // What + Add an AI creates: a CLI found here, a preset found here
+  // What + Connect an AI creates: a CLI found here, a preset found here
   // (`preset:<id>`), or Custom CLI, which is always offered.
   const [newKind, setNewKind] = useState('');
   const [customModels, setCustomModels] = useState<
@@ -965,7 +965,7 @@ export function AgentsView(): React.JSX.Element {
               </optgroup>
             </select>
             <button className="btn btn-primary" onClick={startNewProfile}>
-              + Add an AI
+              + Connect an AI
             </button>
           </div>
         }
@@ -1036,7 +1036,7 @@ export function AgentsView(): React.JSX.Element {
                     : `${String(visible.length)} to choose from`}
             </span>
             <button className="btn btn-ghost btn-inline" onClick={showDiscovery}>
-              {discovering ? 'Back to my AIs' : 'Find an AI to install'}
+              {discovering ? 'Back to my AIs' : 'AIs you can install'}
             </button>
           </div>
           {selected === undefined ? (
@@ -1199,7 +1199,9 @@ export function AgentsView(): React.JSX.Element {
 
         {editing !== null && (
           <Modal
-            label={profiles.some((p) => p.id === editing.id) ? 'Edit AI' : 'Add an AI'}
+            label={
+              profiles.some((p) => p.id === editing.id) ? 'Edit AI' : 'Connect an AI'
+            }
             onClose={() => {
               setEditing(null);
             }}
@@ -2117,7 +2119,7 @@ function ProfileEditor({
   );
   return (
     <>
-      <h3 className="modal-title">{isNew ? 'Add an AI' : 'Edit AI'}</h3>
+      <h3 className="modal-title">{isNew ? 'Connect an AI' : 'Edit AI'}</h3>
       {fields}
       <div className="modal-footer">
         <FormError error={validation.error} />

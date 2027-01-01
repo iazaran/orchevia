@@ -1,7 +1,7 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { PERMISSION_DEFAULT_SETTING } from '../lib/agents';
+import { createDefaultProfile, PERMISSION_DEFAULT_SETTING } from '../lib/agents';
 import { __setMockBackendForTests } from '../lib/backend';
 import { setUiMode, uiMode } from '../lib/ui-mode';
 import { setLanguage } from '../lib/language';
@@ -400,16 +400,23 @@ it('keeps what the person wrote while they connect an AI', async () => {
     PERSONAL_SETTING,
     serializePersonalProfile({ ...EMPTY_PROFILE, roles: ['localBusiness'] }),
   );
-  const { unmount } = render(<FirstResult />);
+  render(<FirstResult />);
   const user = userEvent.setup();
   const name = 'What the AI should do';
   await user.clear(await screen.findByRole('textbox', { name }));
   await user.type(screen.getByRole('textbox', { name }), 'Answer my own guest');
   await user.click(screen.getByRole('button', { name: 'Connect an AI' }));
+  expect(useAppStore.getState()).toMatchObject({
+    connectAiOpen: true,
+    firstResultOpen: true,
+  });
+  expect(screen.getByRole('textbox', { name })).toHaveValue('Answer my own guest');
+
+  // One that could change something does the task on Home, where its limits are shown.
+  act(() => useAppStore.setState({ profiles: [createDefaultProfile('direct')] }));
+  await user.click(screen.getByRole('button', { name: 'Go on at Home' }));
   await waitFor(() => expect(useAppStore.getState().firstResultOpen).toBe(false));
-  unmount();
-  render(<FirstResult />);
-  expect(await screen.findByRole('textbox', { name })).toHaveValue('Answer my own guest');
+  expect(useAppStore.getState().homeTask).toBe('Answer my own guest');
 });
 
 it('begins with a text in the language of the person', async () => {
@@ -463,11 +470,9 @@ it('offers a way to an AI, and what works without one', async () => {
   ).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Do it now' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Connect an AI' }));
-  await waitFor(() =>
-    expect(useAppStore.getState()).toMatchObject({
-      firstResultOpen: false,
-      wizardOpen: true,
-      wizardFrom: 2,
-    }),
-  );
+  expect(useAppStore.getState()).toMatchObject({
+    connectAiOpen: true,
+    firstResultOpen: true,
+    wizardOpen: false,
+  });
 });

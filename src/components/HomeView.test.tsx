@@ -159,7 +159,8 @@ it('does a task once, right away, without adding a workflow', async () => {
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([]);
   fireEvent.click(now);
-  await waitFor(() => expect(useAppStore.getState().view).toBe('agents'));
+  await waitFor(() => expect(useAppStore.getState().connectAiOpen).toBe(true));
+  expect(useAppStore.getState().view).toBe('home');
   useAppStore.setState({ view: 'home' });
   // Several, and none for everyday tasks: Orchevia asks instead of guessing.
   await backend.saveAgentProfile({
@@ -496,7 +497,7 @@ it('lists what needs you, the setup left and recent work', () => {
   expect(done).toHaveClass('done');
   expect(done).toHaveTextContent('(done)');
   fireEvent.click(within(setup).getAllByRole('button', { name: 'Start' })[0]!);
-  expect(useAppStore.getState().view).toBe('agents');
+  expect(useAppStore.getState().connectAiOpen).toBe(true);
   useAppStore.setState({ view: 'home' });
   const workflows = screen.getByRole('region', { name: 'Your workflows' });
   fireEvent.click(within(workflows).getByRole('button', { name: 'Run Weekly report' }));

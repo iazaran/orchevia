@@ -4,7 +4,7 @@ import { useAppStore } from '../store';
 import { Icon } from './Icon';
 import { openClickedLink } from './Markdown';
 import { Modal } from './Modal';
-import { AI_STEP, WORK_STEP } from './OnboardingWizard';
+import { WORK_STEP } from './OnboardingWizard';
 import './PageHelp.css';
 
 const store = useAppStore.getState;
@@ -16,7 +16,8 @@ function follow(action: HelpAction): void {
   } else if (action === 'teach') store().setTeachOpen(true);
   else if (action === 'folder') store().setLookout({ kind: 'folder' });
   else if (action === 'advisor') store().setView('advisor');
-  else store().setWizardOpen(true, action === 'work' ? WORK_STEP : AI_STEP);
+  else if (action === 'connectAi') store().setConnectAiOpen(true);
+  else store().setWizardOpen(true, WORK_STEP);
 }
 
 const placeOf = (point: string): HTMLElement | null => {

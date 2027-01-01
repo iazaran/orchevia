@@ -646,6 +646,7 @@ export function HomeView(): React.JSX.Element {
   const setTemplateQuery = useAppStore((s) => s.setTemplateQuery);
   const setPendingIntent = useAppStore((s) => s.setPendingIntent);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
+  const setConnectAiOpen = useAppStore((s) => s.setConnectAiOpen);
   const firstResultOpen = useAppStore((s) => s.firstResultOpen);
   const setFirstResultOpen = useAppStore((s) => s.setFirstResultOpen);
   const { personal, questionsLeft } = usePersonalProfile();
@@ -803,7 +804,7 @@ export function HomeView(): React.JSX.Element {
       label: 'Connect an AI',
       hint: 'Use the plan you have for Claude, ChatGPT or Gemini, a key, or a model on your own computer.',
       action: () => {
-        setView('agents');
+        setConnectAiOpen(true);
       },
     },
     {
@@ -943,9 +944,7 @@ export function HomeView(): React.JSX.Element {
             setAsking({ task, files });
             return;
           }
-          const content = 'First connect an AI that does the work.';
-          pushUiNotice({ content, text: content, variant: 'info' });
-          setView('agents');
+          setConnectAiOpen(true);
           return;
         }
         const fresh = all.find((one) => one.id === by);

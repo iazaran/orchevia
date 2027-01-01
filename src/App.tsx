@@ -6,6 +6,7 @@ import { Notice, NoticeHost } from './components/Notice';
 import { AdvisorView } from './components/AdvisorView';
 import { AgentsView } from './components/AgentsView';
 import { ConfirmHost, confirmDialog } from './components/ConfirmDialog';
+import { ConnectAiWindow } from './components/ConnectAiWindow';
 import { FirstResult } from './components/FirstResult';
 import { InboxView } from './components/InboxView';
 import { RecordsView } from './components/RecordsView';
@@ -101,6 +102,7 @@ export function App(): React.JSX.Element {
   const firstResultOpen = useAppStore((s) => s.firstResultOpen);
   const wizardOpen = useAppStore((s) => s.wizardOpen);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
+  const connectAiOpen = useAppStore((s) => s.connectAiOpen);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const repeatsOpen = useAppStore((s) => s.repeatsOpen);
   const lookout = useAppStore((s) => s.lookout);
@@ -564,6 +566,11 @@ export function App(): React.JSX.Element {
                 setWizardOpen(false);
               }}
             />
+          </ViewErrorBoundary>
+        )}
+        {connectAiOpen && (
+          <ViewErrorBoundary onClose={() => store().setConnectAiOpen(false)}>
+            <ConnectAiWindow onClose={() => store().setConnectAiOpen(false)} />
           </ViewErrorBoundary>
         )}
         {repeatsOpen && (

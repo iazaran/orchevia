@@ -1902,19 +1902,16 @@ it('shows installation help for a missing saved drafter and rechecks before crea
   render(<WorkflowsView />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: /Build with AI/ }));
-  expect(screen.getByText('npm install -g @openai/codex')).toBeVisible();
-  const button = within(screen.getByRole('dialog', { name: 'Build with AI' })).getByRole(
-    'button',
-    { name: '✦ Build it' },
-  );
-  expect(button).toBeDisabled();
-  // The reason is further down, so the footer leads to it.
-  const first = screen.getByRole('button', { name: 'First choose or install an AI' });
-  Element.prototype.scrollIntoView = vi.fn();
-  await user.click(first);
-  expect(screen.getByLabelText('Who drafts it')).toHaveFocus();
-  await user.click(screen.getByRole('button', { name: 'Check again' }));
-  await waitFor(() => expect(button).toBeEnabled());
+  const dialog = within(screen.getByRole('dialog', { name: 'Build with AI' }));
+  // One button goes on, and the command is there for who wants it.
+  expect(dialog.queryByRole('button', { name: '✦ Build it' })).toBeNull();
+  expect(dialog.getByText('npm install -g @openai/codex')).not.toBeVisible();
+  await user.click(dialog.getByRole('button', { name: 'Connect an AI' }));
+  expect(useAppStore.getState().connectAiOpen).toBe(true);
+  await user.click(dialog.getByText('Install Codex yourself'));
+  expect(dialog.getByText('npm install -g @openai/codex')).toBeVisible();
+  await user.click(dialog.getByRole('button', { name: 'Check again' }));
+  expect(await dialog.findByRole('button', { name: '✦ Build it' })).toBeEnabled();
   expect(detect).toHaveBeenCalledTimes(1);
   expect(await backend.listAgentProfiles()).toEqual([profile]);
 });

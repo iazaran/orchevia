@@ -126,14 +126,20 @@ it('asks for a job, and for an AI only when a job needs one', async () => {
   await user.click(card.getByRole('button', { name: 'Set it up' }));
   await user.click(button('Next'));
   expect(
-    screen.getByText('Set up an AI first, or choose only jobs that work without one.'),
+    screen.getByText('Connect an AI first, or choose only jobs that work without one.'),
   ).toBeInTheDocument();
+  // It is connected over this window, which then has its answer.
+  await user.click(button('Connect an AI'));
+  expect(useAppStore.getState().connectAiOpen).toBe(true);
+  act(() => useAppStore.setState({ profiles: [createDefaultProfile('codex')] }));
+  expect(screen.getByLabelText('AI that writes the drafts')).toHaveDisplayValue(/Codex/);
+  act(() => useAppStore.setState({ profiles: [] }));
   await user.click(screen.getByRole('checkbox', { name: /Invoices from mails/ }));
   await user.click(screen.getByRole('checkbox', { name: /Reminders for unpaid/ }));
   await user.click(button('Next'));
   expect(screen.getByText('Choose at least one job.')).toBeInTheDocument();
   await user.click(screen.getByRole('checkbox', { name: /Reminders for unpaid/ }));
-  expect(screen.queryByText(/No AI is set up yet/)).toBeNull();
+  expect(screen.queryByText(/No AI is connected yet/)).toBeNull();
   await user.click(button('Next'));
   expect(screen.getByLabelText('About your business')).toBeInTheDocument();
 });

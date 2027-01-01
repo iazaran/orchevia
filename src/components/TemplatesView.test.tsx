@@ -1142,3 +1142,36 @@ it('proposes only a folder that is a repository, and else leaves it empty', asyn
   await waitFor(() => expect(branches).toHaveBeenCalledWith('/home/ana/Invoices'));
   expect(field()).toHaveValue('');
 });
+
+it('keeps the setup while the person connects an AI, which then does the steps', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const templates = builtinTemplates();
+  useAppStore.setState({
+    builtinTemplates: templates,
+    userTemplates: [],
+    profiles: [],
+    templateQuery: '',
+    templateDomain: 'all',
+    view: 'templates',
+  });
+  render(<TemplatesView />);
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole('button', { name: 'Use template: Answers to Reviews' }),
+  );
+  const dialog = await screen.findByRole('dialog');
+  await user.click(await within(dialog).findByRole('button', { name: 'Connect an AI' }));
+  expect(useAppStore.getState()).toMatchObject({
+    connectAiOpen: true,
+    view: 'templates',
+  });
+  const [helper] = suggestedProfiles([], ['claude'], ['generalPurpose']);
+  if (helper === undefined) throw new Error('helper');
+  await backend.saveAgentProfile(helper);
+  await act(() => useAppStore.getState().refreshProfiles());
+  await user.click(
+    await within(dialog).findByRole('button', { name: 'Create workflow' }),
+  );
+  await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
+});

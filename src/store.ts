@@ -273,6 +273,9 @@ interface AppState {
   /** The step of setup that opens first. */
   wizardFrom: number;
   setWizardOpen: (open: boolean, from?: number) => void;
+  /** The window that connects an AI. It opens over what needs one, which stays. */
+  connectAiOpen: boolean;
+  setConnectAiOpen: (open: boolean) => void;
   /** The dialog that looks for work the person repeats. */
   repeatsOpen: boolean;
   setRepeatsOpen: (open: boolean) => void;
@@ -614,6 +617,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
   wizardFrom: 0,
   setWizardOpen: (wizardOpen, wizardFrom = 0) => {
     set({ wizardOpen: wizardOpen && mayEdit(), wizardFrom });
+  },
+  connectAiOpen: false,
+  setConnectAiOpen: (connectAiOpen) => {
+    if (connectAiOpen && !mayEdit())
+      get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
+    else set({ connectAiOpen });
   },
   repeatsOpen: false,
   setRepeatsOpen: (repeatsOpen) => {

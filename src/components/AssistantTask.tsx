@@ -39,7 +39,8 @@ export function AssistantTaskWindow({
   // Only a device with full control chooses the AI. Another one uses what is
   // chosen, and nothing is taken for chosen that is not.
   const only = mayEdit() && profiles.length === 1 ? (profiles[0]?.id ?? '') : '';
-  const [profile, setProfile] = useState(known ? view.profile : only);
+  const [pickedAi, setProfile] = useState(known ? view.profile : '');
+  const profile = pickedAi === '' ? only : pickedAi;
   const [kept] = useState(() => useAppStore.getState().typedTasks[kind.id]);
   const [task, setTask] = useState(kept?.task ?? '');
   const [files, setFiles] = useState(kept?.files ?? '');

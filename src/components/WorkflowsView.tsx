@@ -571,6 +571,8 @@ export function WorkflowsView(): React.JSX.Element {
     drafter.kind === 'new'
       ? tools.some((t) => t.id === drafter.adapter && !t.installed)
       : drafterProfile !== undefined && profileInstalled(drafterProfile, tools) === false;
+  /** Nothing to choose from: the window that connects an AI comes first. */
+  const noAi = missingDrafter && drafters.length === 0 && installedAdapters.length === 0;
   const system = useSystem();
   const drafterPreset =
     drafterProfile === undefined ? undefined : profilePreset(drafterProfile);
@@ -1975,6 +1977,53 @@ export function WorkflowsView(): React.JSX.Element {
       </small>
     </div>
   );
+  /** For who has a program already or wants to install it by hand. */
+  const installHelp = (
+    <details className="gen-context">
+      <summary>
+        Install{' '}
+        {drafterPreset?.name ??
+          (drafterAdapter === undefined ? 'it' : ADAPTER_LABELS[drafterAdapter])}{' '}
+        yourself
+      </summary>
+      {install &&
+        (installIsCommand(install) ? (
+          <>
+            <p>Read the command before you run it in a terminal.</p>
+            <div className="wizard-command">
+              <code>{install}</code>
+              <CopyButton className="btn btn-ghost btn-inline" text={install} />
+            </div>
+          </>
+        ) : (
+          <p>{install}</p>
+        ))}
+      {signIn && <p>{shown(signIn).replaceAll('`', '')}</p>}
+      <button
+        className="btn btn-inline"
+        disabled={checkingTools}
+        onClick={() => {
+          setCheckingTools(true);
+          setGenError(null);
+          void refreshTools()
+            .catch((err: unknown) => setGenError(errorMessage(err)))
+            .finally(() => setCheckingTools(false));
+        }}
+      >
+        {checkingTools ? 'Checking…' : 'Check again'}
+      </button>{' '}
+      <button
+        className="btn btn-ghost btn-inline"
+        onClick={() => {
+          void getBackend()
+            .openExternalUrl(AGENT_SETUP_GUIDE)
+            .catch((err: unknown) => setGenError(errorMessage(err)));
+        }}
+      >
+        Setup guide
+      </button>
+    </details>
+  );
   const repairButton = (
     <button
       className="btn"
@@ -2979,97 +3028,72 @@ export function WorkflowsView(): React.JSX.Element {
                   }}
                 />
               )}
-              <div className="field generator-drafter">
-                <label className="field-label" htmlFor="gen-drafter">
-                  Who drafts it
-                </label>
-                <select
-                  id="gen-drafter"
-                  className="input"
-                  value={drafterValue(drafter)}
-                  disabled={generating || acceptingPreview}
-                  onChange={(e) => {
-                    setDrafterPick(e.target.value);
-                  }}
-                >
-                  {drafters.length > 0 && (
-                    <optgroup label="Your AIs">
-                      {profilesForRole(drafters, drafterRole).map((profile) => (
-                        <option
-                          key={profile.id}
-                          value={drafterValue({ kind: 'profile', id: profile.id })}
-                        >
-                          {profileOptionLabel(profile)}
-                          {profileInstalled(profile, tools) === false
-                            ? ' (not on this computer)'
-                            : ''}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {drafterOptions(drafters).some(
-                    (o) => o.kind === 'new' && mayDraft(o),
-                  ) && (
-                    <optgroup label="Add an AI that is on this computer">
-                      {drafterOptions(drafters)
-                        .filter(mayDraft)
-                        .map((o) =>
-                          o.kind === 'new' ? (
-                            <option key={o.adapter} value={drafterValue(o)}>
-                              {ADAPTER_LABELS[o.adapter]}
-                              {installedAdapters.includes(o.adapter)
-                                ? ''
-                                : ' (not on this computer)'}
-                            </option>
-                          ) : null,
-                        )}
-                    </optgroup>
-                  )}
-                </select>
-              </div>
+              {!noAi && (
+                <div className="field generator-drafter">
+                  <label className="field-label" htmlFor="gen-drafter">
+                    Who drafts it
+                  </label>
+                  <select
+                    id="gen-drafter"
+                    className="input"
+                    value={drafterValue(drafter)}
+                    disabled={generating || acceptingPreview}
+                    onChange={(e) => {
+                      setDrafterPick(e.target.value);
+                    }}
+                  >
+                    {drafters.length > 0 && (
+                      <optgroup label="Your AIs">
+                        {profilesForRole(drafters, drafterRole).map((profile) => (
+                          <option
+                            key={profile.id}
+                            value={drafterValue({ kind: 'profile', id: profile.id })}
+                          >
+                            {profileOptionLabel(profile)}
+                            {profileInstalled(profile, tools) === false
+                              ? ' (not on this computer)'
+                              : ''}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {drafterOptions(drafters).some(
+                      (o) => o.kind === 'new' && mayDraft(o),
+                    ) && (
+                      <optgroup label="Add an AI that is on this computer">
+                        {drafterOptions(drafters)
+                          .filter(mayDraft)
+                          .map((o) =>
+                            o.kind === 'new' ? (
+                              <option key={o.adapter} value={drafterValue(o)}>
+                                {ADAPTER_LABELS[o.adapter]}
+                                {installedAdapters.includes(o.adapter)
+                                  ? ''
+                                  : ' (not on this computer)'}
+                              </option>
+                            ) : null,
+                          )}
+                      </optgroup>
+                    )}
+                  </select>
+                </div>
+              )}
               {waitingForTools ? (
                 <p className="field-hint" role="status">
                   Checking which AI tools are installed…
                 </p>
               ) : missingDrafter ? (
-                <Notice inline variant="warn">
-                  <strong>The program of this AI is not on this computer.</strong> Choose
-                  another AI, or install it. Read a command before you run it in a
-                  terminal.
-                  {install &&
-                    (installIsCommand(install) ? (
-                      <div className="wizard-command">
-                        <code>{install}</code>
-                        <CopyButton className="btn btn-ghost btn-inline" text={install} />
-                      </div>
-                    ) : (
-                      <p>{install}</p>
-                    ))}
-                  {signIn && <p>{shown(signIn).replaceAll('`', '')}</p>}
-                  <button
-                    className="btn btn-inline"
-                    disabled={checkingTools}
-                    onClick={() => {
-                      setCheckingTools(true);
-                      setGenError(null);
-                      void refreshTools()
-                        .catch((err: unknown) => setGenError(errorMessage(err)))
-                        .finally(() => setCheckingTools(false));
-                    }}
-                  >
-                    {checkingTools ? 'Checking…' : 'Check again'}
-                  </button>{' '}
-                  <button
-                    className="btn btn-ghost btn-inline"
-                    onClick={() => {
-                      void getBackend()
-                        .openExternalUrl(AGENT_SETUP_GUIDE)
-                        .catch((err: unknown) => setGenError(errorMessage(err)));
-                    }}
-                  >
-                    Setup guide
-                  </button>
-                </Notice>
+                noAi ? (
+                  installHelp
+                ) : (
+                  <Notice inline variant="warn">
+                    <p>
+                      <strong>The program of this AI is not on this computer.</strong>{' '}
+                      Choose another one above, or connect an AI.
+                    </p>
+                    {installHelp}
+                  </Notice>
+                )
               ) : (
                 <p className="field-hint generator-note">
                   {drafter.kind === 'new'
@@ -3247,25 +3271,29 @@ export function WorkflowsView(): React.JSX.Element {
               )}
               {preview === null && generationError}
               {preview === null && lastGenError !== null && repairButton}
+              {noAi && !waitingForTools && (
+                <Notice inline>
+                  An AI builds the steps, and none is connected yet. What you wrote stays
+                  here.
+                </Notice>
+              )}
               {!generating && missingDrafter && !waitingForTools && (
                 <button
                   type="button"
-                  className="btn btn-ghost build-missing"
+                  className="btn btn-primary"
                   onClick={() => {
-                    const choice = document.getElementById('gen-drafter');
-                    choice?.scrollIntoView({ block: 'start' });
-                    choice?.focus();
+                    // The one that is connected then drafts it.
+                    setDrafterPick(null);
+                    useAppStore.getState().setConnectAiOpen(true);
                   }}
                 >
-                  First choose or install an AI
+                  Connect an AI
                 </button>
               )}
-              {!generating && (
+              {!generating && (!missingDrafter || waitingForTools) && (
                 <button
                   className={`btn ${assistanceBase === null ? 'btn-build' : 'btn-primary'} btn-generate`}
-                  disabled={
-                    acceptingPreview || missingDrafter || checkingTools || waitingForTools
-                  }
+                  disabled={acceptingPreview || checkingTools || waitingForTools}
                   onClick={() => generateFromGoal()}
                 >
                   {assistanceBase === null

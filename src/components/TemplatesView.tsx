@@ -387,6 +387,17 @@ export function TemplatesView(): React.JSX.Element {
         if (session.current === current) setProfileError(errorMessage(err));
       });
   };
+  // One that is connected over this window does the steps of the template.
+  const takeNewAi = useEffectEvent(() => {
+    if (useTarget !== null && roleSteps.length > 0) loadProfiles();
+  });
+  useEffect(
+    () =>
+      useAppStore.subscribe((now, before) => {
+        if (before.profiles.length === 0 && now.profiles.length > 0) takeNewAi();
+      }),
+    [],
+  );
   const openUse = (template: WorkflowTemplate, builtin: boolean): void => {
     session.current++;
     setChecking(null);
@@ -1249,7 +1260,7 @@ export function TemplatesView(): React.JSX.Element {
                     <p className="field-hint">
                       {isBriefing
                         ? 'Add Claude Code under Settings, AI agents, or use Motif · Local change report, which needs no AI.'
-                        : 'This template needs an AI. Connect one, and then come back here.'}{' '}
+                        : 'This template needs an AI. What you chose here stays while you connect one.'}{' '}
                       {!needsAi && (
                         <button
                           className="btn btn-inline"
@@ -1415,7 +1426,7 @@ export function TemplatesView(): React.JSX.Element {
               <button
                 className="btn btn-primary"
                 type="button"
-                onClick={() => setView('agents')}
+                onClick={() => useAppStore.getState().setConnectAiOpen(true)}
               >
                 Connect an AI
               </button>

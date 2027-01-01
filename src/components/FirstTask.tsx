@@ -21,7 +21,6 @@ import { useAppStore } from '../store';
 import { Icon } from './Icon';
 import { LookoutOffer } from './LookoutCards';
 import { Notice } from './Notice';
-import { AI_STEP } from './OnboardingWizard';
 import { Segmented } from './Segmented';
 
 type TitleRef = React.RefObject<HTMLHeadingElement | null>;
@@ -191,7 +190,9 @@ export function FirstTask({
   const refreshTools = useAppStore((s) => s.refreshTools);
   const setLookout = useAppStore((s) => s.setLookout);
   const setDemo = useAppStore((s) => s.setDemo);
-  const setWizardOpen = useAppStore((s) => s.setWizardOpen);
+  const setConnectAiOpen = useAppStore((s) => s.setConnectAiOpen);
+  // Any of them does a task on Home. Here only those do that change nothing.
+  const connected = useAppStore((s) => s.profiles.length > 0);
   const tasks = firstTasks(profile);
   const at = Math.max(
     0,
@@ -306,6 +307,27 @@ export function FirstTask({
               and cannot change anything on your computer.
             </p>
           </div>
+        ) : connected ? (
+          <div className="first-task-none">
+            <p role="status">
+              Your AI is connected. It does this task on Home, with the text that you have
+              here.
+            </p>
+            <div className="step-row">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  onSkip(() => {
+                    const { homeTask, setHomeTask } = useAppStore.getState();
+                    if (homeTask.trim() === '') setHomeTask(text);
+                  });
+                }}
+              >
+                Go on at Home
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="first-task-none">
             <p role="status">
@@ -318,11 +340,7 @@ export function FirstTask({
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => {
-                    onSkip(() => {
-                      setWizardOpen(true, AI_STEP);
-                    });
-                  }}
+                  onClick={() => setConnectAiOpen(true)}
                 >
                   Connect an AI
                 </button>
