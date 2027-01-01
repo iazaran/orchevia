@@ -5,7 +5,7 @@ customer, list unpaid invoices, write a draft invoice, add a row in Excel. You c
 the action by name, fill in a small form and connect the app once. No AI takes part, and you need
 no technical knowledge.
 
-> **In 1.4.3**, 25 apps offer 94 actions. We used the providers’ documentation and tested
+> **In 1.5.0**, 25 apps offer 94 actions. We used the providers’ documentation and tested
 > with local stand-ins. **None has been tested with a real account.** Start with a read,
 > check the result in the app and rehearse any change first.
 

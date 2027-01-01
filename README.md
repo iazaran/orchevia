@@ -47,6 +47,7 @@ Open Orchevia and pick a starting point.
   **Templates**. Orchevia uses sample data and sends nothing.
 - **Get one result.** After [connecting an AI](#connect-your-tools), paste
   meeting notes on Home and ask for a follow-up email. Choose **Do it now**.
+  Is the answer almost right? Write below it what should be different.
 - **Make it repeatable.** On Home, ask for a draft email, a check against your
   notes and a pause for approval. Choose **Draft a workflow** to
   [review the steps](#generate-a-workflow-from-a-goal) before you run them.

@@ -600,7 +600,7 @@ The [Nuxt UI server](https://ui.nuxt.com/docs/getting-started/ai/mcp) offers
 component and documentation searches and a list of examples. Its preset uses
 `npx -y mcp-remote https://ui.nuxt.com/mcp`. Searches go to Nuxt UI.
 
-Version 1.4 also offers [DeepWiki](https://docs.devin.ai/work-with-devin/deepwiki-mcp)
+Orchevia also offers [DeepWiki](https://docs.devin.ai/work-with-devin/deepwiki-mcp)
 for public repositories, [Astro Docs](https://docs.astro.build/en/guides/build-with-ai/)
 and [Svelte](https://svelte.dev/docs/ai/remote-setup). Each uses the existing Node.js
 bridge to a hosted server. They need no account. Queries leave your computer. Svelte
