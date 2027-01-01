@@ -41,7 +41,7 @@ import {
 } from 'react';
 import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
 import type { FindingState, GroupedFinding } from '../lib/scheduler';
-import { isMarkdown } from '../lib/markdown';
+import { isMarkdown, plainAddress } from '../lib/markdown';
 import { formatTime } from '../lib/time';
 import {
   agentContextDetails,
@@ -502,13 +502,8 @@ function ReportText({ text }: { text: string }): React.JSX.Element {
     <span className="report-prose" onClick={openClickedLink}>
       {pieces.map((part, index) => {
         if (index % 2 === 0) return part;
-        const url = part.replace(/[.,;!?)\]]+$/, '');
-        try {
-          const parsed = new URL(url);
-          if (parsed.username || parsed.password) return part;
-        } catch {
-          return part;
-        }
+        const url = plainAddress(part);
+        if (url === null) return part;
         return (
           <span key={index}>
             <a href={url} rel="noopener noreferrer">

@@ -1386,7 +1386,9 @@ there without a click. With a longer text above the heading, the Report shows
 only the short result under it, and **Open full report** has the whole reply. A
 reply without the heading, and the reply of a task that was done once, are always
 shown as they are. Text that an AI puts in a quote, such as a mail to copy, has a
-line at its side. The engine (`result_step_ids`, `FINAL_RESULT_SECTION`) and the browser
+line at its side. Every web address can be clicked, also one without a text of its own,
+and Orchevia shows where it goes before it opens. An address with a password in it stays
+text. The engine (`result_step_ids`, `FINAL_RESULT_SECTION`) and the browser
 demo share one fixture, `src/test/final-result.json`.
 
 ## Reading run output and findings

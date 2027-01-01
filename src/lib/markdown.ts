@@ -7,10 +7,19 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
+/** Stands for code or a link that is ready while the rest of its line is
+ * rendered, with its number between two of them. `renderMarkdown` takes the sign
+ * out of every text first, so no reply can write one. */
+const READY = '\u0000';
+
 function emphasis(s: string): string {
-  return escapeHtml(s)
-    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  return (
+    escapeHtml(s)
+      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+      // A star with a space on its inner side multiplies. Right behind code or a
+      // link (`\p{Cc}` has the sign) it can begin as at the start of a line.
+      .replace(/(^|[\s(\p{Cc}])\*([^\s*](?:[^*\n]*[^\s*])?)\*/gu, '$1<em>$2</em>')
+  );
 }
 
 /** A text and an address, which can have one level of `(…)` in it, and a title
@@ -18,36 +27,74 @@ function emphasis(s: string): string {
 const LINK =
   /\[([^[\]\n]+)\]\(((?:[^\s()]|\([^\s()]*\))+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)/;
 
-function renderLinks(s: string): string {
-  const pattern = new RegExp(LINK, 'g');
-  let rendered = '';
-  let end = 0;
-  for (const match of s.matchAll(pattern)) {
-    const index = match.index;
-    rendered += emphasis(s.slice(end, index));
-    const url = match[2] ?? '';
-    const safe =
-      /^(https?:\/\/|mailto:|#)/i.test(url) &&
-      !Array.from(url).some((ch) => ch.charCodeAt(0) <= 32 || ch.charCodeAt(0) === 127);
-    rendered += safe
-      ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${emphasis(match[1] ?? '')}</a>`
-      : emphasis(match[0]);
-    end = index + match[0].length;
+const isSafe = (url: string): boolean =>
+  /^(https?:\/\/|mailto:|#)/i.test(url) &&
+  !Array.from(url).some((ch) => ch.charCodeAt(0) <= 32 || ch.charCodeAt(0) === 127);
+
+/** An address that nobody made a link of. Two stars end it: they close bold text. */
+const PLAIN = /https?:\/\/(?:(?!\*\*)[^\s<>"\x60\p{Cc}])+/giu;
+const IN_ANGLES = /<(https?:\/\/[^\s<>"\x60\p{Cc}]+)>/giu;
+
+/** A whole address, without a user name or a password in it. */
+function isPlain(url: string): boolean {
+  try {
+    const { username, password } = new URL(url);
+    return username === '' && password === '';
+  } catch {
+    return false;
   }
-  return rendered + emphasis(s.slice(end));
+}
+
+/**
+ * The address of a plain link that was found in a text, without the full stop,
+ * the quote or the bracket of the sentence around it. A bracket that the address
+ * opens itself belongs to it. Null when it stays text.
+ */
+export function plainAddress(found: string): string | null {
+  const count = (sign: string): number => found.split(sign).length - 1;
+  const unopened = { ')': count(')') - count('('), ']': count(']') - count('[') };
+  let end = found.length;
+  for (; end > 0; end--) {
+    const last = found.charAt(end - 1);
+    if (last === ')' || last === ']') {
+      if (unopened[last] <= 0) break;
+      unopened[last]--;
+    } else if (!".,;:!?*'’”“»…".includes(last)) break;
+  }
+  const url = found.slice(0, end);
+  return isPlain(url) ? url : null;
 }
 
 function renderInline(s: string): string {
-  // Parse code first so its contents never become links or emphasis.
-  const pattern = /`([^`\n]+)`/g;
-  let rendered = '';
-  let end = 0;
-  for (const match of s.matchAll(pattern)) {
-    rendered += renderLinks(s.slice(end, match.index));
-    rendered += `<code>${escapeHtml(match[1] ?? '')}</code>`;
-    end = match.index + match[0].length;
-  }
-  return rendered + renderLinks(s.slice(end));
+  const ready: string[] = [];
+  const keep = (html: string): string =>
+    `${READY}${String(ready.push(html) - 1)}${READY}`;
+  const put = (html: string): string =>
+    html
+      .split(READY)
+      .map((part, at) => (at % 2 === 0 ? part : (ready[Number(part)] ?? '')))
+      .join('');
+  const link = (url: string, label: string): string =>
+    keep(
+      `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${put(label)}</a>`,
+    );
+  // Code comes first, so nothing in it becomes a link or emphasis. Then the
+  // links, so an address keeps its stars. Bold text can go around both.
+  const text = s
+    .replace(/`([^`\n]+)`/g, (_, code: string) =>
+      keep(`<code>${escapeHtml(code)}</code>`),
+    )
+    .replace(new RegExp(LINK, 'g'), (all: string, label: string, url: string) =>
+      isSafe(url) ? link(url, emphasis(label)) : all,
+    )
+    .replace(IN_ANGLES, (all: string, url: string) =>
+      isPlain(url) ? link(url, escapeHtml(url)) : all,
+    )
+    .replace(PLAIN, (found) => {
+      const url = plainAddress(found);
+      return url === null ? found : link(url, escapeHtml(url)) + found.slice(url.length);
+    });
+  return put(emphasis(text));
 }
 
 /** Split table cells, respecting escaped pipes and pipes in inline code. */
@@ -184,7 +231,7 @@ function renderQuote(
 
 /** Render to HTML with all user text escaped, including attributes. */
 export function renderMarkdown(text: string): string {
-  return render(text, 0);
+  return render(text.replaceAll(READY, ''), 0);
 }
 
 function render(text: string, level: number): string {
