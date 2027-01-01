@@ -214,7 +214,7 @@ impl Line {
             }
             401 => match self.key {
                 Some(_) => format!("{name} did not accept the key. Check it in Settings under Keys."),
-                None => format!("{name} needs a key. Choose one in Settings under AI agents."),
+                None => format!("{name} needs a key. Choose one in Settings under Your AIs."),
             },
             403 => format!("{name} does not let this key use '{model}'. Choose another model, or check what the key may do on its website."),
             404 => format!("{name} does not know the model '{model}', or this key may not use it. Choose another one."),

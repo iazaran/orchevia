@@ -35,7 +35,7 @@ const NEXT: Record<NextKind, string> = {
   template: 'Look at the ready-made workflow',
   assistant: 'Set up an assistant for it',
   teach: 'Teach it by example',
-  generate: 'Draft a workflow for it',
+  generate: 'Build a workflow for it with AI',
   repeats: 'See the questions one by one',
   schedule: 'Let it start by itself',
   whatIf: 'Try a change in “What if”',

@@ -641,7 +641,25 @@ export function asWritten(text: string): string {
 /** The words of an entry in the Inbox. Those of a message step are the person's
  * own, as `notify::show` in the core has it. */
 export const entryWords = (kind: string, text: string): string =>
-  kind === 'message' ? text : shown(text);
+  kind === 'message' || (kind === 'chat' && !isOurs(text)) ? text : shown(text);
+
+/** Mirrors `is_ours` in `chats/act.rs`: the rest is what a customer wrote. */
+const isOurs = (line: string): boolean =>
+  line.startsWith('New message ') ||
+  line.startsWith('An answer did not arrive: ') ||
+  line.startsWith('It is not known whether this answer arrived: ') ||
+  line.endsWith(' waits for you') ||
+  line.endsWith(' wait for you') ||
+  line.endsWith(
+    ' automatic answers within an hour. Two programs may be writing to each other.',
+  ) ||
+  line.endsWith(' did not get the answer') ||
+  [
+    'Handed over to you',
+    'A file',
+    'It is more than a day old, so no workflow answers it.',
+    'It is too long for a workflow, so no workflow answers it.',
+  ].includes(line);
 
 const READ = ['title', 'placeholder', 'alt', 'label', 'aria-label', 'aria-description'];
 /** The same for attributes that a component passes on. */

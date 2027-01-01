@@ -98,7 +98,18 @@ fn usual(text: &mut String, language: Language) {
     }
 }
 
-fn input(input: &mut WorkflowInput, compared: &str, language: Language) {
+/// Inputs that a decision compares with the time of the run. `{{run.weekday}}` is
+/// `Saturday` in every language, so their values stay as they are.
+fn of_the_run(workflow: &Workflow) -> Vec<String> {
+    (workflow.nodes.iter())
+        .filter_map(|node| node.config.condition.as_ref())
+        .flat_map(|condition| &condition.clauses)
+        .filter(|clause| (clause.named()).is_some_and(|name| name.starts_with("run.")))
+        .map(|clause| clause.left.clone())
+        .collect()
+}
+
+fn input(input: &mut WorkflowInput, compared: &str, kept: &[String], language: Language) {
     for text in [&mut input.label, &mut input.description]
         .into_iter()
         .flatten()
@@ -106,7 +117,8 @@ fn input(input: &mut WorkflowInput, compared: &str, language: Language) {
         *text = language.say(text);
     }
     // A decision that looks for an answer needs the answer as it was written.
-    let free = |text: &String| !compared.contains(&serde_json::json!(text).to_string());
+    let now = kept.contains(&format!("input.{}", input.name));
+    let free = |text: &String| !now && !compared.contains(&serde_json::json!(text).to_string());
     if input.options.is_empty() {
         if let Some(text) = input.default.as_mut().filter(|text| free(text)) {
             usual(text, language);
@@ -127,6 +139,7 @@ fn input(input: &mut WorkflowInput, compared: &str, language: Language) {
 pub fn in_your_words(workflow: &mut Workflow, language: Language) {
     let configs: Vec<&NodeConfig> = workflow.nodes.iter().map(|node| &node.config).collect();
     let compared = serde_json::json!(configs).to_string();
+    let kept = of_the_run(workflow);
     workflow.name = language.say(&workflow.name);
     for node in &mut workflow.nodes {
         if let Some(label) = &mut node.label {
@@ -135,7 +148,7 @@ pub fn in_your_words(workflow: &mut Workflow, language: Language) {
         config(&mut node.config, language);
     }
     for one in &mut workflow.inputs {
-        input(one, &compared, language);
+        input(one, &compared, &kept, language);
     }
 }
 
@@ -195,6 +208,26 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn days_that_a_decision_compares_with_today_stay_as_the_run_knows_them() {
+        let template = crate::templates::builtin_templates()
+            .into_iter()
+            .find(|one| one.id == "reply-when-closed")
+            .unwrap();
+        let mut german = template.workflow.clone();
+        in_your_words(&mut german, Language::German);
+        let days = |workflow: &Workflow| {
+            let input = (workflow.inputs.iter()).find(|one| one.name == "closed");
+            let input = input.unwrap();
+            (input.options.clone(), input.default.clone())
+        };
+        assert_eq!(days(&german), days(&template.workflow));
+        assert!(days(&german).0.contains(&"Saturday, Sunday".to_string()));
+        // What nobody compares is in the language of the person.
+        let answer = (german.inputs.iter()).find(|one| one.name == "answer");
+        assert!(!answer.unwrap().default.clone().unwrap().contains("Thank"));
     }
 
     #[test]

@@ -199,7 +199,7 @@ fills in the rest (the mailbox, the address, the folder).
 { "by": "event", "kind": "newMail", "words": "invoice, receipt", "folder": true }
 ```
 
-`at` is a schedule that repeats. `kind` is one of the watcher kinds. `words` fits mails,
+`at` is a schedule that repeats. `kind` is one of the watcher kinds. `words` fits messages, mails,
 entries and pages, `pattern` files, and `folder` asks for the folder to watch or the folder for
 the files of a mail. Anything else is refused, and so is text that looks like a credential.
 Versions before 1.2 ignore the field.
@@ -298,6 +298,27 @@ A web step sends one with `"invoice"`, the path of the file:
 The file is checked with the Peppol rules first. `{{invoice.…}}` has `xml`, `base64`, `number`, `sender`,
 `receiver`, `process`, `documentType` and `fingerprint`. What they mean is in
 [E-invoices](./e-invoices.md).
+
+### Times and answers in a condition (v1.5.0)
+
+`>`, `>=`, `<` and `<=` also compare two times of a day, such as `08:30` or `18:00`.
+
+`right` is a text, also when it looks like `{{input.closes}}`. With `"variable": true` it is the value of
+one answer of the start form or of the run, such as `{{run.weekday}}`. Nothing else may stand beside it, and the
+result of a step is not allowed there (`condition-unknown-ref`).
+
+```json
+{
+  "left": "run.time",
+  "op": "greaterOrEqual",
+  "right": "{{input.closes}}",
+  "variable": true
+}
+```
+
+In the text form, `run.time >= {{input.closes}}` takes the value and `run.time >= "{{input.closes}}"` the
+text. Versions before 1.5.0 ignore `variable` and compare with the text. A number that is blank, or written
+in another way than `12`, `-0.5` or `1e3`, fails the step.
 
 ### Strict PASS or FAIL conditions (v1.1.0)
 
@@ -587,7 +608,7 @@ See [language of the results](./languages.md#language-of-the-results).
 
 - `defaults.aiRules` (optional string, at most 8,000 characters): what every AI of this workflow
   keeps to. It goes before the task of each AI step. It may use `{{input.<name>}}` of a declared
-  input, `{{run.date}}`, `{{run.id}}`, `{{workflow.name}}` and `{{workflow.id}}`. The result of a
+  input, `{{run.date}}`, `{{run.time}}`, `{{run.weekday}}`, `{{run.id}}`, `{{workflow.name}}` and `{{workflow.id}}`. The result of a
   step is refused, because the first step has none (`ai-rules-invalid`, also when it is too long).
 - `skipAiRules` in the `config` of an AI step (optional boolean): `true` leaves the rules out there
   (`step-settings-misplaced` on other steps).
@@ -687,6 +708,8 @@ Templates support `{{dotted.path}}` placeholders (no expressions, no eval):
 
 - `{{workflow.name}}`, `{{workflow.id}}`
 - `{{run.date}}` — the day the run started, as `2026-12-24` (1.2.0)
+- `{{run.time}}` — the time it started on this computer, as `08:30` (1.5.0)
+- `{{run.weekday}}` — the day of the week in English, as `Monday` (1.5.0)
 - `{{run.id}}` — the current run's unique ID, also available in Command arguments
 - `{{input.<name>}}` — declared workflow inputs (merged defaults + run values)
 - `{{node.<id>}}` / `{{node.<id>.output}}` — stdout of a completed upstream node
@@ -865,7 +888,7 @@ Simple and Advanced imports reject malformed typed values before saving. Legacy
 `gitHub` imports normalize to `github` in both backends. Reference conversion
 preserves placeholder whitespace and escaped tokens; only declared `inputRefs`
 and condition left-hand variables receive bare-reference remapping. Condition
-right-hand operands and ordinary MCP argument values remain literals.
+right-hand operands and ordinary MCP argument values stay as they are.
 
 ## Editor persistence and layout (v0.1.8)
 

@@ -1,0 +1,139 @@
+{
+  "about": "Conditions that Rust (`conditions.rs`) and TypeScript (`conditions.ts`) must decide alike. `is`: the answer, or null when the step has to fail.",
+  "vars": {
+    "run.time": "08:30",
+    "run.weekday": "Sunday",
+    "input.opens": "9:00",
+    "input.closed": "Saturday, Sunday",
+    "input.name": "Noor",
+    "input.words": "{{input.name}}",
+    "input.blank": "",
+    "input.spaces": "  ",
+    "input.amount": " 12.50 ",
+    "input.hex": "0x10",
+    "input.mark": "\ufeff5",
+    "input.nothing": "NaN",
+    "input.most": "inf",
+    "node.a.output": "Noor"
+  },
+  "cases": [
+    { "left": "input.name", "op": "equals", "right": "{{input.name}}", "is": false },
+    { "left": "input.words", "op": "equals", "right": "{{input.name}}", "is": true },
+    { "left": "input.name", "op": "equals", "right": "{{input.gone}}", "is": false },
+    { "left": "input.name", "op": "contains", "right": "{{run.id}}", "is": false },
+    {
+      "left": "node.a.output",
+      "op": "equals",
+      "right": "{{input.name}}",
+      "variable": true,
+      "is": true
+    },
+    {
+      "left": "node.a.output",
+      "op": "notEquals",
+      "right": "{{ input.name }}",
+      "variable": true,
+      "is": false
+    },
+    {
+      "left": "node.a.output",
+      "op": "equals",
+      "right": "{{input.gone}}",
+      "variable": true,
+      "is": null
+    },
+    {
+      "left": "node.a.output",
+      "op": "equals",
+      "right": "{{node.a.output}}",
+      "variable": true,
+      "is": null
+    },
+    {
+      "left": "node.a.output",
+      "op": "equals",
+      "right": "Noor",
+      "variable": true,
+      "is": null
+    },
+    {
+      "left": "node.a.output",
+      "op": "equals",
+      "right": "",
+      "variable": true,
+      "is": null
+    },
+    {
+      "left": "node.a.output",
+      "op": "equals",
+      "right": "{{node.a.output}}",
+      "is": false
+    },
+    {
+      "left": "run.time",
+      "op": "less",
+      "right": "{{input.opens}}",
+      "variable": true,
+      "is": true
+    },
+    { "left": "run.time", "op": "less", "right": "{{input.opens}}", "is": null },
+    {
+      "left": "input.closed",
+      "op": "contains",
+      "right": "{{run.weekday}}",
+      "variable": true,
+      "is": true
+    },
+    { "left": "input.closed", "op": "contains", "right": "{{run.weekday}}", "is": false },
+    { "left": "run.time", "op": "less", "right": "24:00", "is": true },
+    { "left": "run.time", "op": "greaterOrEqual", "right": " 8:30 ", "is": true },
+    { "left": "run.time", "op": "less", "right": "25:00", "is": null },
+    { "left": "run.time", "op": "less", "right": "24:01", "is": null },
+    { "left": "run.time", "op": "less", "right": "9:5", "is": null },
+    { "left": "run.time", "op": "less", "right": "9", "is": null },
+    { "left": "run.time", "op": "less", "right": "soon", "is": null },
+    {
+      "left": "input.amount",
+      "op": "greater",
+      "right": "{{input.blank}}",
+      "variable": true,
+      "is": null
+    },
+    { "left": "input.amount", "op": "greater", "right": "", "is": null },
+    { "left": "input.amount", "op": "greater", "right": " ", "is": null },
+    { "left": "input.blank", "op": "less", "right": "5", "is": null },
+    { "left": "input.spaces", "op": "less", "right": "5", "is": null },
+    { "left": "input.amount", "op": "greater", "right": "12", "is": true },
+    { "left": "input.amount", "op": "greater", "right": "+1.25e1", "is": false },
+    { "left": "input.amount", "op": "greater", "right": ".5", "is": true },
+    { "left": "input.amount", "op": "greater", "right": "5.", "is": true },
+    { "left": "input.amount", "op": "greater", "right": ".", "is": null },
+    { "left": "input.amount", "op": "greater", "right": "1e", "is": null },
+    { "left": "input.amount", "op": "greater", "right": "1_0", "is": null },
+    { "left": "input.amount", "op": "greater", "right": "1,5", "is": null },
+    { "left": "input.hex", "op": "greater", "right": "5", "is": null },
+    { "left": "input.amount", "op": "greater", "right": "0b1", "is": null },
+    { "left": "input.mark", "op": "greater", "right": "1", "is": null },
+    { "left": "input.most", "op": "greater", "right": "1e308", "is": true },
+    { "left": "input.most", "op": "greater", "right": "Infinity", "is": false },
+    { "left": "input.most", "op": "greaterOrEqual", "right": "1e999", "is": true },
+    { "left": "input.amount", "op": "greater", "right": "-INF", "is": true },
+    { "left": "input.nothing", "op": "greater", "right": "1", "is": false },
+    { "left": "input.nothing", "op": "lessOrEqual", "right": "1", "is": false }
+  ],
+  "texts": [
+    {
+      "text": "run.time < {{input.opens}}",
+      "right": "{{input.opens}}",
+      "variable": true
+    },
+    { "text": "run.time < \"{{input.opens}}\"", "right": "{{input.opens}}" },
+    {
+      "text": "input.closed contains {{run.weekday}}",
+      "right": "{{run.weekday}}",
+      "variable": true
+    },
+    { "text": "input.name == {{node.a.output}}", "right": "{{node.a.output}}" },
+    { "text": "input.name == x{{input.opens}}", "right": "x{{input.opens}}" }
+  ]
+}

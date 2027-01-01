@@ -7,6 +7,7 @@ use super::catalog::{
 use super::connections::{Company, Connection};
 use super::fields::{Given, HIGHEST_MOST};
 use super::fill::{at, fill, fill_path, first_at, is_empty, look, named, names_in, text_of, Scope};
+use crate::chats::line::Line;
 use crate::db::SqliteDb;
 use crate::values::{alike, Decimal};
 use crate::web_request::{percent, send_prepared, Arrived, Fetched, Method, Prepared};
@@ -89,6 +90,10 @@ pub(super) enum Way {
         mailbox: String,
     },
     Sage(super::sage::Pass),
+    /// A service with messages (`chats.rs`).
+    Chat(Box<Line>),
+    /// The conversations on this computer.
+    Own,
 }
 
 impl Way {
@@ -125,6 +130,7 @@ impl Way {
             SignInKind::Microsoft => {
                 return Err("Accounts of Microsoft are connected by signing in.".into())
             }
+            SignInKind::None => return Ok(Self::Own),
         };
         Ok(Self::Key { header, value })
     }
@@ -145,6 +151,8 @@ pub struct Door<'a> {
     /// The step was stopped.
     pub cancel: Arc<AtomicBool>,
     pub timeout: Duration,
+    /// The run whose step this is. Empty for a try.
+    pub run: String,
 }
 
 /// The answer of an app.
@@ -253,7 +261,29 @@ impl<'a> Door<'a> {
             typed: false,
             cancel: Arc::new(AtomicBool::new(false)),
             timeout: Duration::from_secs(60),
+            run: String::new(),
         }
+    }
+
+    pub(crate) fn db(&self) -> &'a SqliteDb {
+        self.db
+    }
+
+    /// The way to a service with messages.
+    pub(crate) fn line(&self) -> Option<Line> {
+        let Way::Chat(line) = &self.way else {
+            return None;
+        };
+        let mut line = line.as_ref().clone();
+        line.cancel = Arc::clone(&self.cancel);
+        line.typed = self.typed;
+        line.us.clone_from(&self.company);
+        Some(line)
+    }
+
+    /// Its actions are not in the list of apps, but in `chats/act.rs`.
+    pub(crate) fn has_messages(&self) -> bool {
+        matches!(self.way, Way::Chat(_) | Way::Own)
     }
 
     /// The values of the fields with those of the connection.
@@ -445,6 +475,10 @@ impl<'a> Door<'a> {
                 secret = access;
             }
             Way::OdooRpc { key, .. } => secret.clone_from(key),
+            // Their requests are in `chats/services`.
+            Way::Chat(_) | Way::Own => {
+                return Err(Trouble::here("This app works with messages only."));
+            }
         }
         let mut body = match &request.body {
             Some(body) => fill(body, scope)?.or(Some(json!({}))),
@@ -951,6 +985,9 @@ impl<'a> Door<'a> {
     /// The companies that the connection opens. Without an address for that, a
     /// look at one list shows whether the key works.
     pub async fn check(&self) -> Result<Vec<Company>, Trouble> {
+        if let Some(line) = self.line() {
+            return Ok(vec![crate::chats::who(&line).await?]);
+        }
         let mut scope = self.scope(&Scope::default());
         scope.set("today", super::fields::today().into());
         let Some(who) = &self.app.who else {
@@ -1009,6 +1046,9 @@ impl<'a> Door<'a> {
         deed: &Deed,
         given: &mut Given,
     ) -> Result<Vec<(String, String)>, Trouble> {
+        if self.has_messages() {
+            return crate::chats::act::resolve(self, deed, given).await;
+        }
         let mut known = HashMap::new();
         let mut found = Vec::new();
         for field in &deed.fields {
@@ -1147,6 +1187,9 @@ impl<'a> Door<'a> {
         given: &Given,
         file: Option<&[u8]>,
     ) -> Result<Done, Trouble> {
+        if self.has_messages() {
+            return crate::chats::act::run(self, deed, given, file).await;
+        }
         let mut scope = self.scope(&given.scope);
         self.before(&deed.first, &mut scope, Some(deed)).await?;
         if let Some(place) = &deed.list {

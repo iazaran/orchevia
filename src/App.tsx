@@ -6,7 +6,9 @@ import { Notice, NoticeHost } from './components/Notice';
 import { AdvisorView } from './components/AdvisorView';
 import { AgentsView } from './components/AgentsView';
 import { ConfirmHost, confirmDialog } from './components/ConfirmDialog';
+import { ConnectAiWindow } from './components/ConnectAiWindow';
 import { FirstResult } from './components/FirstResult';
+import { ConversationsView } from './components/Conversations';
 import { InboxView } from './components/InboxView';
 import { RecordsView } from './components/RecordsView';
 import { SentView } from './components/SentView';
@@ -36,8 +38,10 @@ import { AppsWindow } from './components/AppsWindow';
 import { TeachWindow } from './components/TeachWindow';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { isTypingTarget, shortcutFor } from './lib/shortcuts';
-import { useAppStore, viewAllowed, type View } from './store';
+import { showsConversations, useAppStore, viewAllowed, type View } from './store';
 import { mergeActiveRuns } from './lib/dashboard';
+import { waitingChats } from './lib/chats';
+import { inboxCount } from './lib/inbox';
 import { shown, useLanguage } from './lib/language';
 import { syncLanguage } from './lib/language-choice';
 import { isNestedRun } from './lib/nested';
@@ -53,11 +57,13 @@ import { PAGE_HELP } from './lib/page-help';
 import { PhoneNav } from './components/PhoneNav';
 import { version } from '../package.json';
 import { UpdateBanner, useAutomaticUpdateChecks } from './components/Updates';
+import { ImportantChangeBar } from './components/ImportantChange';
 import { BrandMark, Icon, type IconName } from './components/Icon';
 
 /** The everyday pages; the rest live under Settings (the gear below). */
 const NAV: { id: View; label: string; icon: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'home' },
+  { id: 'conversations', label: 'Conversations', icon: 'chat' },
   { id: 'workflows', label: 'Workflows', icon: 'workflows' },
   { id: 'templates', label: 'Templates', icon: 'templates' },
   { id: 'runs', label: 'Runs', icon: 'runs' },
@@ -77,9 +83,14 @@ export function App(): React.JSX.Element {
   const error = useAppStore((s) => s.error);
   const setError = useAppStore((s) => s.setError);
   const notifications = useAppStore((s) => s.notifications);
-  const unread = notifications.filter((n) => !n.read).length;
   const runs = useAppStore((s) => s.runs);
   const activeRuns = useAppStore((s) => s.activeRuns);
+  const talks = useAppStore(showsConversations);
+  const waitingCount = useAppStore((s) => waitingChats(s.chats));
+  const inbox = useMemo(
+    () => inboxCount(notifications, mergeActiveRuns(runs, activeRuns)),
+    [notifications, runs, activeRuns],
+  );
   const running = useMemo(
     () =>
       mergeActiveRuns(runs, activeRuns).filter(
@@ -100,6 +111,7 @@ export function App(): React.JSX.Element {
   const firstResultOpen = useAppStore((s) => s.firstResultOpen);
   const wizardOpen = useAppStore((s) => s.wizardOpen);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
+  const connectAiOpen = useAppStore((s) => s.connectAiOpen);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const repeatsOpen = useAppStore((s) => s.repeatsOpen);
   const lookout = useAppStore((s) => s.lookout);
@@ -363,6 +375,7 @@ export function App(): React.JSX.Element {
       refreshed = Date.now();
       const state = useAppStore.getState();
       void state.refreshNotifications();
+      void state.refreshChats();
       // Scheduled and watcher runs start on their own: keep the sidebar's
       // running count true on every page while the window is in view.
       if (document.visibilityState === 'visible') {
@@ -432,26 +445,26 @@ export function App(): React.JSX.Element {
               {/mac/i.test(navigator.platform) ? '⌘K' : `${shown('Ctrl')} K`}
             </kbd>
           </button>
-          {NAV.filter((item) => viewAllowed(item.id)).map((item) => {
+          {NAV.filter(
+            ({ id }) => viewAllowed(id) && (id !== 'conversations' || talks),
+          ).map((item) => {
             const live = item.id === 'runs' && runningCount > 0;
+            const waits = item.id === 'conversations' ? waitingCount : 0;
+            const name = live
+              ? `${item.label}, ${String(runningCount)} running`
+              : waits > 0
+                ? `${item.label}, ${String(waits)} waiting for you`
+                : item.label;
             return (
               <button
                 key={item.id}
-                className={`nav-btn${view === item.id || (item.id === 'home' && view === 'advisor') ? ' active' : ''}`}
+                className={`nav-btn${view === item.id || (item.id === 'home' && view === 'advisor') || (item.id === 'runs' && view === 'sent') ? ' active' : ''}`}
                 onClick={() => {
                   setView(item.id);
                 }}
                 // The button's own label hides its content, so the count goes in it.
-                aria-label={
-                  live ? `${item.label}, ${String(runningCount)} running` : item.label
-                }
-                title={
-                  collapsed
-                    ? live
-                      ? `${item.label}, ${String(runningCount)} running`
-                      : item.label
-                    : undefined
-                }
+                aria-label={name}
+                title={collapsed ? name : undefined}
                 aria-current={view === item.id ? 'page' : undefined}
               >
                 <span className="nav-icon" aria-hidden="true">
@@ -464,6 +477,11 @@ export function App(): React.JSX.Element {
                     {runningCount}
                   </span>
                 )}
+                {waits > 0 && (
+                  <span className="nav-badge" aria-hidden="true">
+                    {waits}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -472,22 +490,22 @@ export function App(): React.JSX.Element {
           </div>
           <WorkspaceShortcut />
           <button
-            className={`nav-btn${['inbox', 'sent', 'records'].includes(view) ? ' active' : ''}`}
+            className={`nav-btn${['inbox', 'records'].includes(view) ? ' active' : ''}`}
             onClick={() => {
               setView('inbox');
             }}
             title="Notifications"
             // The button's own label hides its content, so the count goes in it.
-            aria-label={unread > 0 ? `Inbox, ${String(unread)} unread` : 'Inbox'}
+            aria-label={inbox > 0 ? `Inbox, ${String(inbox)} to look at` : 'Inbox'}
             aria-current={view === 'inbox' ? 'page' : undefined}
           >
             <span className="nav-icon" aria-hidden="true">
               <Icon name="inbox" />
             </span>
             <span className="nav-btn-label">Inbox</span>
-            {unread > 0 && (
+            {inbox > 0 && (
               <span className="nav-badge" aria-hidden="true">
-                {unread}
+                {inbox}
               </span>
             )}
           </button>
@@ -516,7 +534,7 @@ export function App(): React.JSX.Element {
             title={
               collapsed
                 ? 'Settings'
-                : 'Version and updates, AI agents, apps, tools, playbooks, memory and usage'
+                : 'Version and updates, your AIs, apps, tools, playbooks, memory and usage'
             }
             aria-label="Settings"
             aria-current={isSettingsView(view) ? 'page' : undefined}
@@ -543,6 +561,7 @@ export function App(): React.JSX.Element {
           </Notice>
         )}
         <UpdateBanner />
+        <ImportantChangeBar />
         <AccessNote keep={view === 'settings'} />
         <NoticeHost />
         {helpOpen && (
@@ -562,6 +581,11 @@ export function App(): React.JSX.Element {
                 setWizardOpen(false);
               }}
             />
+          </ViewErrorBoundary>
+        )}
+        {connectAiOpen && (
+          <ViewErrorBoundary onClose={() => store().setConnectAiOpen(false)}>
+            <ConnectAiWindow onClose={() => store().setConnectAiOpen(false)} />
           </ViewErrorBoundary>
         )}
         {repeatsOpen && (
@@ -626,6 +650,7 @@ export function App(): React.JSX.Element {
           {view === 'agents' && <AgentsView />}
           {view === 'templates' && <TemplatesView />}
           {view === 'automations' && <AutomationsView />}
+          {view === 'conversations' && <ConversationsView />}
           {view === 'inbox' && <InboxView />}
           {view === 'sent' && <SentView />}
           {view === 'records' && <RecordsView />}
@@ -647,7 +672,9 @@ export function App(): React.JSX.Element {
           onView={setView}
           onSearch={() => setPaletteOpen(true)}
           running={runningCount}
-          unread={unread}
+          inbox={inbox}
+          talks={talks}
+          waiting={waitingCount}
         />
       )}
     </div>

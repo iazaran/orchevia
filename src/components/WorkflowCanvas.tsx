@@ -332,7 +332,8 @@ export function WorkflowCanvas({
 }): React.JSX.Element {
   const now = useNow(workflow);
   const narrow = compact !== undefined;
-  const asSteps = (compact?.panel ?? wide?.look) === 'steps';
+  const shownPart = compact?.panel ?? wide?.look;
+  const asSteps = shownPart === 'steps';
   const [toolsOpen, setToolsOpen] = useState(false);
   if (!narrow && toolsOpen) setToolsOpen(false);
   // A swipe starting on a phone-sized step should pan without saving a move.
@@ -951,6 +952,7 @@ export function WorkflowCanvas({
   return (
     <div
       className="canvas-wrap"
+      data-help={shownPart === 'map' ? 'workflow-steps' : undefined}
       ref={wrapRef}
       onFocusCapture={(event) => {
         // React Flow focuses its outer node wrapper, outside our custom node.

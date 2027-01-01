@@ -28,14 +28,14 @@ The Linux files need an x86_64 (Intel or AMD) processor. They are built on Ubunt
 
 ## See a first result
 
-Start with **Simple** or choose **Advanced** on the welcome screen. You can change
-this [at any time](#simple-and-advanced). **Try an example** shows how Orchevia
-finds overdue invoices and writes reminders using made-up data. It needs no AI or
-account and sends nothing. Close the example to return to your choices.
+The welcome screen asks what your work is. Choose up to three kinds for examples that
+fit you, or **Skip** to go straight to Home. **Show all kinds of work** reveals the full
+list. **Try an example** shows how Orchevia finds overdue invoices and writes reminders
+using made-up data. It needs no AI or account and sends nothing. Close the example to
+return to your choices.
 
-Choose up to three kinds of work for examples that fit you, or **Skip** to go
-straight to Home. **Show all kinds of work** reveals the full list. Selecting
-Developer or any other role keeps your chosen view.
+Orchevia begins in the **Simple** view, whatever work you choose. **Advanced** is at the
+top of the sidebar, and you can change this [at any time](#simple-and-advanced).
 
 **Show me what it can do** offers a few tasks from your work, such as an
 answer to a guest or a reminder for an open invoice. Choose one: a made-up text is
@@ -43,8 +43,8 @@ already there, or paste your own. **Do it now** runs it once with your AI, which
 gets that text. You read the result on the same screen. Nothing runs before you choose
 the button.
 
-No AI yet? **Connect an AI** opens the setup, and **These work without an AI** names
-what you can do at once.
+No AI yet? **Connect an AI** opens a window for it over the page where you are, and what
+you wrote stays. **These work without an AI** names what you can do at once.
 
 **Look at a folder or this computer** offers a ready sample instead. **What will run**
 names the workflow, the tool, the folder and what it may do.
@@ -71,8 +71,8 @@ names the workflow, the tool, the folder and what it may do.
 
 ## Try an example with made-up invoices
 
-**Try an example** is on **Home** until you have a run of your own, and always on the page
-**Templates**. It needs no AI, no account and no app. Orchevia goes through five made-up invoices with
+**Try an example** is on the welcome screen, on **Home** until you have a run of your own, and
+always on the page **Templates**. It needs no AI, no account and no app. Orchevia goes through five made-up invoices with
 fixed rules and shows at once what came of it: two reminders are ready, one invoice needs a due date,
 and nothing was sent.
 
@@ -97,7 +97,7 @@ Orchevia only looks. It never opens, moves or changes your files.
 
 ## Try a run with an approval
 
-You can search the 70 built-in templates by the job you want to do.
+You can search the 73 built-in templates by the job you want to do.
 
 1. In **Templates**, choose **First Workflow**, then **Create workflow**. It needs
    no AI account.
@@ -149,17 +149,24 @@ You do not need a workflow to begin:
    read who does it and where it works; **Change** chooses another one. Files go into a new folder of
    this task, or into the folder of the AI when you gave it one. When you press one of the ideas and
    the box already has a text, Orchevia asks before it replaces it.
-2. Was it good, and do you need it more often? Choose **Let it repeat** below the report.
-3. Is something different each time, such as a link or a name? Press **Ask me for “…”**, or select the
+2. Is the answer almost right? Write below the report **What should be different?**, such as
+   "shorter" or "in French", and choose **Do it again with this change**. The same AI gets your task,
+   its files, this answer and your words, and gives a whole new answer in a run of its own. You can do that
+   as often as you like: each change starts from the newest answer. When the first answer left files in
+   its folder, the AI works on with them there, so only one change at a time can work in that folder.
+   When the AI may do something else than when you opened the page, Orchevia says so and waits for you.
+3. Was it good, and do you need it more often? Choose **Let it repeat** below the report. Your
+   changes are already in the task.
+4. Is something different each time, such as a link or a name? Press **Ask me for “…”**, or select the
    words and press **Ask me for the words I select**. Orchevia then asks for it at every start.
-4. Choose when it starts: every day, every week, when something happens (a new mail, file or page), or
+5. Choose when it starts: every day, every week, when something happens (a new mail, file or page), or
    only when you start it. The next page has the details filled in. When the task had files, the first
    choice is **When a file in the folder is new or changed**: it then reads only those files, not the
    ones from before.
 
 A task that you do not keep stays out of your workflows. It is only in **Runs**, until you delete it
-there. A task with several steps, or one that needs your yes in between, is better as a workflow:
-choose **Draft a workflow** instead.
+there. Work that comes back, with several steps or with your yes in between, is better as a workflow:
+choose **Build with AI** instead.
 
 **Time given back** on Home shows what your workflows saved you. Select it and say how long you would
 need by hand for one run. Orchevia multiplies that by the runs that worked in the last 30 days.
@@ -238,16 +245,16 @@ Use notes you can share with your AI provider.
 
 ## Draft and refine a workflow
 
-1. On **Home**, describe the result you want and choose **Draft a workflow**. When you
-   already have a workflow or a template for this goal, it shows under **Already there**.
+1. On **Home**, **Workflows** or **Templates**, choose **Build with AI**. It is the button in
+   amber and pink. Describe your work in your own words, or open **Help me describe it** for
+   ideas and ready sentences. When you already have a workflow or a template for this goal, it shows under **Already there**.
    Actions of [business apps](./business-apps.md#find-an-action) that fit show under
    **Ready without AI**.
-   You can also choose **Draft from this search** when a template search
-   has no matches. Review the goal and add any project folder or inputs this
+   After a template search, the button takes the words that you searched for. Review the goal and add any project folder or inputs this
    task needs. Pick your AI under **Who drafts it** and generate the draft.
 2. Expand **Proposed steps**. Change a helper or choose an app that offers
    the requested tool. **Reset choice** restores the original suggestion.
-   Inspect prompts in **Exact draft (JSON)**. Choose **Accept & edit** to open
+   Inspect prompts in **Exact draft (JSON)**. Choose **Use this draft** to open
    the workflow. Finish any missing app setup before running.
 3. Select the workflow and choose **Refine** to describe a change, such as
    adding an approval after the review. Choose **Preview changes** to open the review view.
@@ -361,23 +368,23 @@ jump to it.
 ![Search for ChatGPT, check for Codex and follow the sign-in instructions](./images/setup-ai.webp)
 
 Settings (the gear at the bottom of the sidebar) holds the full pages: **General**
-(version, updates, appearance), **AI agents** (profiles, permissions, abilities),
+(version, updates, appearance), **Your AIs** (profiles, permissions, abilities),
 **Apps**, **Tools & folders**, Playbooks, Memory and Usage & costs. Install
 and authenticate each CLI yourself, then check it in setup or in **Settings → AI
 agents**. Orchevia reads your login shell's `PATH`, so CLIs
 installed with nvm, fnm, Homebrew or into `~/.local/bin` are found even when the
 app starts from your system menu. If you install a CLI while Orchevia is open,
-choose **Look again** in Settings → AI agents or Settings → Tools & folders. If a CLI
+choose **Look again** in Settings → Your AIs or Settings → Tools & folders. If a CLI
 is still not found, enter its full path in the form of that AI.
 
-In **Settings → AI agents**, search for your CLI. Choose **Use this AI** for
-the first one or **Add another** for another kind of work. Use **Find an AI to
+In **Settings → Your AIs**, search for your CLI. Choose **Use this AI** for
+the first one or **Add another** for another kind of work. Use **AIs you can
 install** if the program is missing. **Plan & usage** opens its billing settings.
 Leave the model blank for the CLI default or choose one your account supports.
 [Profile speed](./agents.md#profile-speed) is separate from reasoning effort.
 For Fast, select a supported model and check availability first. Fast can use
 more of your plan allowance.
-**Check setup** on an AI (or **Check all of them** in Settings → AI agents and at
+**Check setup** on an AI (or **Check all of them** in Settings → Your AIs and at
 the end of the setup wizard) sends one short prompt in a temporary folder. It
 shows whether the CLI is installed, signed in, can read a file and, at the
 profile's permission level, can edit one without asking, with the fix for
@@ -386,7 +393,7 @@ other prompt. Test a small agent step before relying on models or skills in a
 larger automation.
 
 Headless agents cannot ask for permission while a step runs, so decide once what
-they may do: the wizard's **Safety** step or **Settings → AI agents → What
+they may do: the wizard's **Safety** step or **Settings → Your AIs → What
 your AIs may do**. **Allow everything, always** gives Claude Code and Codex full
 access to run commands, change files and use connected tools. **Only what
 is allowed in the program** leaves the CLI in control. If you skip the choice, the
@@ -397,11 +404,11 @@ such as every use of one program or app. See
 
 More CLIs (GitHub Copilot CLI, Cursor CLI, Qwen Code, Amp, Aider, Goose, Kiro CLI,
 Ollama for local models, LLM, Crush, Factory Droid, Mistral Vibe, Kimi Code, Grok
-Build, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available in **Settings → AI agents** under **Find an AI to install**. Profiles are named for
+Build, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available in **Settings → Your AIs** under **AIs you can install**. Profiles are named for
 the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
 and any step can use any of them.
 
-Open **Settings → Apps → + Add an app** and pick one of 132 setups, such as Google
+Open **Settings → Apps → + Add an app** and pick one of 144 setups, such as Google
 Workspace (Gmail, Drive, Docs, Calendar and Sheets), Microsoft 365, Slack, Notion,
 Jira, GitHub, Trello, ClickUp, Attio, Square, Strava or Kiwi.com flights. Each one shows how to sign in and which variables
 to export, and checks that Orchevia can see them. Follow
@@ -419,8 +426,9 @@ while Orchevia is running. Adding a GitHub repository contacts GitHub through
 
 ## Make your first development flow
 
-Choose **More → Samples… → Plan → Implement → Review**. Assign profiles, set your
-repository directory, and read every prompt before running. Use a sequence such as:
+Choose **More → Samples… → Plan → Implement → Review**. In the Simple view, **Samples…** is
+under **Show all** in that menu. Assign profiles, set your repository directory, and read
+every prompt before running. Use a sequence such as:
 
 ```text
 Start → Plan → Approval → Implement → Command: project tests → Review → End
@@ -455,10 +463,34 @@ Cancellation stops the active child; it does not undo file edits or external wri
 
 ## Draft a workflow from a goal
 
-Choose **Generate** (or **Draft a workflow** on Home), pick **Who drafts it** (one
-of your profiles or an installed AI CLI; that AI is the one that drafts), and
-provide the repository and inputs when the work needs one. A concrete goal works
-better than a general request:
+You do not need a template, and you do not need to write code. Choose **Build with AI** on
+**Home**, **Workflows** or **Templates**, and describe your work like you would explain it to a
+colleague. Your AI builds the steps, and you check them before anything runs.
+
+![The window Build with AI with a description, the start that was read from it, ideas and sentences](./images/build-with-ai.webp)
+
+**Help me describe it** opens by itself while the text is empty:
+
+- **Ideas for your work** are whole descriptions. They fit the kind of work that you chose in the
+  setup. Take one and change the words.
+- Under **It works with**, **I get** and **To be on the safe side**, one click adds a plain
+  sentence to your text, such as “Ask me before anything is sent.” A second click takes it out.
+
+**When does it start?** follows your words. “Every Monday at 9” or “when an invoice arrives” is
+enough, in English, French, Dutch, German or Spanish. You can also choose it in the list. The AI
+hears how the work starts, and builds steps that need nobody there. It makes no schedule itself:
+after **Use this draft**, Orchevia offers **Set up the start** above the steps. That opens the
+filled-in automation. You check it and save it, and nothing starts by itself before that.
+Orchevia reads the start from your words without an AI, so look at the choice before you build.
+
+Pick **Who drafts it** (one of your profiles or an installed AI CLI; that AI is the one that
+drafts), and provide the repository and inputs when the work needs one. A concrete goal works
+better than a general request. For work with a mailbox:
+
+> Every morning, sort the new mails by what they need and draft the simple answers.
+> Ask me before anything is sent.
+
+For work with code:
 
 > Plan a change for {{input.task}} with my planning profile. Pause for approval,
 > implement it, run this repository's test command, and request one independent
@@ -488,14 +520,14 @@ The preview also says how many steps ask an AI each time the workflow runs, for 
 this from the steps, whatever the AI wrote about them. It names the steps that can ask more
 than once: for each entry of a list, in each round, or because another AI checks the answer.
 “No AI is needed to run it” does not mean that nothing leaves your computer, so the preview
-also names the steps that send or fetch something without an AI.
+also names the steps that use no AI and still send or fetch something.
 
 Follow context preparation, connected app checks, the CLI wait and draft
 validation in the footer. A quiet CLI may still be working. **Cancel generation**
-stops the request and keeps your text, inputs and folder. Generate again to retry.
+stops the request and keeps your text, inputs and folder. Choose **Build it** again to retry.
 When a new try fails, the draft from before stays. What you wrote is still there when
 you come back from Settings. Closing the window with a finished draft in it asks first.
-Expand **Generation timing** to compare stages and attempts. Times measure
+Expand **How long the AI took** to compare stages and attempts. Times measure
 what the app observed, including transport and CLI startup.
 
 The CLI drafts a proposal. Orchevia validates and compiles it into an editable
@@ -515,7 +547,7 @@ its programs counts more.
 
 **Before it starts by itself** names the steps that stop the run when they fail. Another AI
 can do such a step when its AI does not answer: open the settings of the AI under
-**Settings → AI agents** and choose one under **If it does not answer, ask**. You can also
+**Settings → Your AIs** and choose one under **If it does not answer, ask**. You can also
 add a step for **If the step fails**. A warning that one step may have sent something when
 another fails at the same time is only there when both can run at the same time, never for
 the two ways of a condition.
@@ -559,21 +591,21 @@ under **More** changes how you work through a task. Both views keep the same
 Settings tabs, reports, Run ID and actions for starting and checking work.
 Your workflows and access stay the same.
 
-In Simple, **Do it now** asks your AI for one result. **Draft a workflow** lets
-you check and reuse a plan. Choose **More examples** to see other starting points.
+In Simple, **Do it now** asks your AI for one result. **Build with AI** makes
+a workflow that you check and use again. Choose **More examples** to see other starting points.
 If you already picked files, an example adds only instructions. If you add files
 to an untouched example, Orchevia asks before replacing the made-up details.
 Switching views keeps the text in the box.
 
-| Place          | Simple                                                                     | Advanced                                            |
-| -------------- | -------------------------------------------------------------------------- | --------------------------------------------------- |
-| Home           | Guided choices and editable everyday examples                              | Compact actions and keyboard hints                  |
-| Workflows      | Opens as **Steps** with **Generate** beside the **+ New** menu             | Opens as **Map** with **Generate** beside **+ New** |
-| Workflow menu  | **Show all** reveals technical tools such as JSON                          | All tools                                           |
-| A step         | **More settings** names any options already in use                         | Opens the options                                   |
-| Adding a step  | Search or choose **Show the steps for developers**                         | All steps                                           |
-| Starting a run | Memory and limits together, with Live, Rehearse when available and Dry run | Separate memory and limits                          |
-| A schedule     | Day and time, or a cron expression already in use                          | Also offers a new cron expression                   |
+| Place          | Simple                                                                     | Advanced                                                 |
+| -------------- | -------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Home           | Guided choices and editable everyday examples                              | Compact actions and keyboard hints                       |
+| Workflows      | Opens as **Steps** with **Build with AI** beside the **+ New** menu        | Opens as **Map** with **Build with AI** beside **+ New** |
+| Workflow menu  | **Show all** reveals technical tools such as JSON                          | All tools                                                |
+| A step         | **More settings** names any options already in use                         | Opens the options                                        |
+| Adding a step  | Search or choose **Show the steps for developers**                         | All steps                                                |
+| Starting a run | Memory and limits together, with Live, Rehearse when available and Dry run | Separate memory and limits                               |
+| A schedule     | Day and time, or a cron expression already in use                          | Also offers a new cron expression                        |
 
 A new desktop and a newly paired browser start in **Simple**. Each remembers
 its own choice. An existing desktop with your work and no saved preference keeps
@@ -588,10 +620,14 @@ marks the place on the page.
 
 ## Your own Home
 
-**Home** begins with what waits for you, then **Your shortcuts**: workflows that you
-run often, on this day of the week or that you kept yourself. The bookmark on a
-workflow keeps it at the top, and a second click ends that. Orchevia counts this
-only on your computer.
+**Home** begins with what waits for you, then the box for what you want done. When a
+template, a workflow of yours or an assistant already does what you write, it stands
+below the box. **Build with AI** opens over Home. Close it, and your text is back in
+the box.
+
+**Your workflows** begins with the ones that you kept, and after them those that you run
+often or on this day of the week. The bookmark on a workflow keeps it at the top, and a
+second click ends that. Orchevia counts this only on your computer.
 
 ## On a phone
 
@@ -601,8 +637,8 @@ workflow name to switch workflows. **Steps** opens first, and a tap on a step
 opens its **Details**. On the **Map**, swipe to pan, tap **Move** to drag a step
 and **Done** when it is right. **Fit View** shows the whole workflow, and
 **Focus step** returns to the selected step. **Tools** holds Duplicate and
-Arrange. Tap the sparkle beside **Run** to generate a workflow. The menu also
-has Generate, Undo, Rehearse, New workflow and Refine.
+Arrange. Tap the sparkle beside **Run** to build a workflow with AI. The menu also
+has Build with AI, Undo, Rehearse, New workflow and Refine.
 
 ## Reuse the parts that work
 
@@ -616,10 +652,10 @@ has Generate, Undo, Rehearse, New workflow and Refine.
 - In **Settings → Playbooks**, pick a repository and choose **Detect commands**: Orchevia
   reads package.json, Cargo.toml, Makefile, go.mod, pyproject.toml and similar
   files to suggest test, lint and build commands. Review them, add conventions and
-  reviewers, and **Save playbook**. Generate and Refine then use your real
+  reviewers, and **Save playbook**. Build with AI and Refine then use your real
   commands. Suggestions require acceptance. Promote a command from a successful
   run explicitly; full logs are not copied into the playbook.
-- **Workflows → More → Share with examples** makes one file for somebody else, with made-up
+- **Workflows → More → Examples and tests → Share with examples** makes one file for somebody else, with made-up
   examples that they can try before they connect anything. See
   [share a workflow that shows that it works](./share-a-routine.md).
 - **Workflows → More → Import / Export** moves a workflow to or from **n8n**, with a
@@ -627,14 +663,14 @@ has Generate, Undo, Rehearse, New workflow and Refine.
   [n8n import and export](./integrations.md#n8n-import-and-export).
 - Add **Automations** only after a manual run works. Schedules run locally while
   Orchevia stays open; opt into background mode to keep them active with the
-  window hidden. A watcher can start a workflow for GitHub activity or for new
-  files in a folder. Review watchers' repository scope and trust permissions.
+  window hidden. An automation can also start a workflow for GitHub activity or for new
+  files in a folder. Review the repository scope of such an automation and trust permissions.
 
 ## Troubleshooting
 
 | Symptom                             | Next step                                                                                                  |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| CLI missing in the desktop app      | Check Settings → AI agents, the app's PATH, or the profile's absolute executable path.                     |
+| CLI missing in the desktop app      | Check Settings → Your AIs, the app's PATH, or the profile's absolute executable path.                      |
 | Model or skill rejected             | Check your CLI's help and account, then try its default model with a small prompt.                         |
 | Git step refuses a dirty repository | Inspect and preserve the changes before retrying; do not discard them to bypass the guard.                 |
 | PR checks are pending or failed     | Inspect the check results under Runs; retrieving them does not wait for CI to complete or approve a merge. |
@@ -724,7 +760,7 @@ Deleting a workflow deletes its versions too.
 ## Messages and saving feedback
 
 Workflow and node edits save automatically. A successful save briefly shows
-**Saved** in the bottom-left message stack; the toolbar does not keep a permanent
+**Saved** in the corner at the bottom left; the toolbar does not keep a permanent
 Saved label. A failed save shows an error and keeps the **Retry save** action.
 If the workflow was also saved in another window, on another computer or in a
 browser, your edits stay on screen and are not saved over the newer version.
@@ -737,13 +773,14 @@ information after five seconds, a warning after ten, an error after 15 and one w
 something to press after 30. A long text stays longer, and a message stays while the
 pointer or the keyboard is on it. While a window is open, nothing covers it: what the
 window has to say stands in it, and news wait until you close it. What you must not miss
-stays on the page where it happened. Multiple messages stack, with long content capped and
-scrollable; reduced-motion settings disable fades. New Inbox events also appear
-in this stack. Dismissing a popup does not mark its Inbox record read, and existing
+stays on the page where it happened. Only the newest message is there. A warning or an error that
+it covers comes back after it, and what you have read goes away when you open another page or a
+window. Long content is capped and scrollable; reduced-motion settings disable fades. New Inbox
+events also appear there. Dismissing a popup does not mark its Inbox record read, and existing
 Inbox history is not replayed as popups when the app opens.
 
 Structured workflow previews, historical run error details and reference help stay
-with their relevant content; other action feedback uses the stack. Validation waits until
+with their relevant content; other action feedback uses the corner. Validation waits until
 you ask for something: a form names what is missing next to its Save button after
 the first Save, and the workflow editor keeps what a workflow still needs in a quiet
 count above the map (each entry selects its step), in the selected step's

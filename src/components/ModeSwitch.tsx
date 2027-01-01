@@ -12,13 +12,11 @@ function Changed({ to }: { to: UiMode }): React.JSX.Element {
     <span>
       {to === 'simple' ? (
         <>
-          <strong>Simple is on.</strong> Start with a task and follow the steps. Technical
-          options are under More settings in each step.
+          <strong>Simple is on.</strong> Technical options are under More settings.
         </>
       ) : (
         <>
-          <strong>Advanced is on.</strong> The map, developer tools and step settings open
-          first. Your workflows stay the same.
+          <strong>Advanced is on.</strong> Every setting shows at once.
         </>
       )}{' '}
       <button
@@ -59,7 +57,6 @@ export function ModeSwitch({
       group: 'ui-mode',
       waits: true,
       variant: 'info',
-      offers: true,
     });
   };
   return (
@@ -85,7 +82,7 @@ export function ModeSwitch({
   );
 }
 
-/** Keep the same choice on the first screen and when reopening setup. */
+/** The same choice as in the sidebar, explained where setup begins. */
 export function ChooseView(): React.JSX.Element {
   return (
     <div className="wizard-view">

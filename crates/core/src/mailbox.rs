@@ -386,6 +386,23 @@ async fn dial(host: &str) -> Result<Box<dyn Stream>> {
     let tcp = tokio::net::TcpStream::connect((host, 993))
         .await
         .map_err(no_answer)?;
+    encrypted(host, tcp).await
+}
+
+/// A connection that stays open, to a service with messages. `plain`: a
+/// stand-in on this computer.
+pub(crate) async fn open_stream(host: &str, port: u16, plain: bool) -> Result<Box<dyn Stream>> {
+    let tcp = tokio::net::TcpStream::connect((host, port));
+    let tcp = tokio::time::timeout(std::time::Duration::from_secs(20), tcp).await;
+    let tcp = tcp.ok().and_then(std::result::Result::ok);
+    let tcp = tcp.ok_or_else(|| format!("{host} does not answer. Check your connection."))?;
+    if plain && cfg!(test) {
+        return Ok(Box::new(tcp));
+    }
+    encrypted(host, tcp).await
+}
+
+async fn encrypted(host: &str, tcp: tokio::net::TcpStream) -> Result<Box<dyn Stream>> {
     let name = rustls::pki_types::ServerName::try_from(host.to_string())
         .map_err(|_| format!("'{host}' is not a mail server."))?;
     let stream = tls()?.connect(name, tcp).await.map_err(|error| {

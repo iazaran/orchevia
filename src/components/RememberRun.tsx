@@ -5,19 +5,20 @@ import { errorMessage } from '../lib/errors';
 import { cleanMemoryName, type Memory } from '../lib/run-memory';
 import type { StoredRun } from '../lib/workflow';
 import { useAppStore } from '../store';
+import type { MenuItem } from './Menu';
 import { Modal } from './Modal';
 
 /**
  * "Add to memory" for a finished run: its notes go into a memory (created if
  * the name is new), so a later run that continues it knows what this one did.
  */
-export function RememberRunButton({
+export function useRememberRun({
   run,
   onMessage,
 }: {
   run: StoredRun;
   onMessage: (text: string, variant?: 'info' | 'error') => void;
-}): React.JSX.Element | null {
+}): { item: MenuItem | null; dialog: React.JSX.Element | null } {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [memories, setMemories] = useState<Memory[]>([]);
@@ -37,7 +38,7 @@ export function RememberRunButton({
     };
   }, [open]);
   if ((run.status !== 'succeeded' && run.status !== 'failed') || isPractice(run))
-    return null;
+    return { item: null, dialog: null };
   const close = (): void => {
     setOpen(false);
     setError(null);
@@ -69,80 +70,79 @@ export function RememberRunButton({
         setBusy(false);
       });
   };
-  return (
-    <>
-      <button
-        className="btn btn-ghost"
-        onClick={() => {
-          setName(run.execution?.memory?.name ?? '');
-          setOpen(true);
+  return {
+    item: {
+      id: 'memory',
+      label: 'Add to memory',
+      icon: 'memory',
+      title: 'Later runs that continue this memory know what this run did',
+      onSelect: () => {
+        setName(run.execution?.memory?.name ?? '');
+        setOpen(true);
+      },
+    },
+    dialog: open ? (
+      <Modal
+        label="Add this run to a memory"
+        onClose={close}
+        closeDisabled={busy}
+        onBackdrop={() => {
+          if (!busy) close();
         }}
+        maxWidth={520}
       >
-        Add to memory
-      </button>
-      {open && (
-        <Modal
-          label="Add this run to a memory"
-          onClose={close}
-          closeDisabled={busy}
-          onBackdrop={() => {
-            if (!busy) close();
-          }}
-          maxWidth={520}
-        >
-          <h2 className="modal-title">Add this run to a memory</h2>
-          <div className="modal-body">
-            <p className="field-hint">
-              Its inputs, what each step reported, the files agents changed and the links
-              they opened become notes in the memory. A later run that continues the
-              memory hands them to its AI steps.
-            </p>
-            <div className="field">
-              <label className="field-label" htmlFor="remember-run-memory">
-                Memory
-              </label>
-              <input
-                id="remember-run-memory"
-                className="input"
-                list="remember-run-memories"
-                value={name}
-                placeholder="e.g. Epic PAY-120"
-                autoFocus
-                disabled={busy}
-                onChange={(e) => {
-                  setName(e.target.value);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') remember();
-                }}
-              />
-              <datalist id="remember-run-memories">
-                {memories.map((m) => (
-                  <option key={m.id} value={m.name} />
-                ))}
-              </datalist>
-              <span className="field-hint">
-                Pick one, or type a new name to start a memory.
-              </span>
-            </div>
+        <h2 className="modal-title">Add this run to a memory</h2>
+        <div className="modal-body">
+          <p className="field-hint">
+            Its inputs, what each step reported, the files agents changed and the links
+            they opened become notes in the memory. A later run that continues the memory
+            hands them to its AI steps.
+          </p>
+          <div className="field">
+            <label className="field-label" htmlFor="remember-run-memory">
+              Memory
+            </label>
+            <input
+              id="remember-run-memory"
+              className="input"
+              list="remember-run-memories"
+              value={name}
+              placeholder="e.g. Epic PAY-120"
+              autoFocus
+              disabled={busy}
+              onChange={(e) => {
+                setName(e.target.value);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') remember();
+              }}
+            />
+            <datalist id="remember-run-memories">
+              {memories.map((m) => (
+                <option key={m.id} value={m.name} />
+              ))}
+            </datalist>
+            <span className="field-hint">
+              Pick one, or type a new name to start a memory.
+            </span>
           </div>
-          <div className="modal-footer">
-            {error !== null && <p className="form-error">{error}</p>}
-            <button className="btn btn-ghost" disabled={busy} onClick={close}>
-              Cancel
-            </button>
-            <button
-              className="btn btn-primary"
-              disabled={busy || name.trim() === ''}
-              onClick={remember}
-            >
-              Add to memory
-            </button>
-          </div>
-        </Modal>
-      )}
-    </>
-  );
+        </div>
+        <div className="modal-footer">
+          {error !== null && <p className="form-error">{error}</p>}
+          <button className="btn btn-ghost" disabled={busy} onClick={close}>
+            Cancel
+          </button>
+          <button
+            className="btn btn-primary"
+            disabled={busy || name.trim() === ''}
+            onClick={remember}
+          >
+            Add to memory
+          </button>
+        </div>
+      </Modal>
+    ) : null,
+  };
 }
 
 /** The memory a run continued, as a chip that opens it. */

@@ -9,6 +9,7 @@ import {
   appActionTitle,
   appDeeds,
   appSetupProblem,
+  isOwnApp,
   BUSINESS_APPS,
   knownAction,
   type AppAction,
@@ -57,6 +58,8 @@ describe('ready actions of business apps', () => {
     for (const app of BUSINESS_APPS) {
       const { kind, steps, allows } = app.signIn;
       if (kind === 'microsoft') expect(allows, app.id).toBeTruthy();
+      // The conversations are here already.
+      else if (isOwnApp(app)) expect(steps).toEqual([]);
       else expect(steps.length, app.id).toBeGreaterThan(0);
       for (const deed of appDeeds(app)) {
         const title = `${app.id} ${deed.id}`;

@@ -49,7 +49,7 @@ pub(crate) fn summary(watcher: &Watcher, runs: &[String], waiting: usize, reason
             reason: reason.into(),
         },
         format!(
-            "watcher '{}' triggered {}{later}",
+            "automation '{}' triggered {}{later}",
             watcher.name,
             runs.join(", ")
         ),
@@ -450,9 +450,9 @@ impl Scheduler {
                     state.runs.insert(target.key.clone(), runs + 1);
                     self.notify(
                         "watcher-error",
-                        "Watcher paused for one branch",
+                        "Automation paused for one branch",
                         &format!(
-                            "Watcher '{}': the checks of {} still fail after {MAX_CHECK_RUNS} runs. It starts no more runs there until the checks pass once.",
+                            "Automation '{}': the checks of {} still fail after {MAX_CHECK_RUNS} runs. It starts no more runs there until the checks pass once.",
                             watcher.name,
                             shown_name(&target.key)
                         ),
@@ -463,9 +463,9 @@ impl Scheduler {
                 state.handle(&target.key, &target.sha);
                 self.notify(
                     "watcher-error",
-                    "Watcher skipped a PR",
+                    "Automation skipped a PR",
                     &format!(
-                        "Watcher '{}': the branch name of PR {} has characters that are not safe in a workflow ({}).",
+                        "Automation '{}': the branch name of PR {} has characters that are not safe in a workflow ({}).",
                         watcher.name,
                         target.key,
                         shown_name(&target.branch)
@@ -632,17 +632,17 @@ impl Scheduler {
             .map(|(name, _)| format!("“{}”", shown_name(name)))
             .collect();
         let text = if files.len() == 1 {
-            format!("Watcher '{}': {why}", watcher.name)
+            format!("Automation '{}': {why}", watcher.name)
         } else {
             format!(
-                "Watcher '{}': {} files were left out, because their names cannot be used: {}{}. Rename them to use them.",
+                "Automation '{}': {} files were left out, because their names cannot be used: {}{}. Rename them to use them.",
                 watcher.name,
                 files.len(),
                 shown.join(", "),
                 if files.len() > shown.len() { ", …" } else { "" }
             )
         };
-        self.notify("watcher-error", "Watcher skipped files", &text, None);
+        self.notify("watcher-error", "Automation skipped files", &text, None);
     }
 
     pub(crate) fn poll_folder(
@@ -703,9 +703,9 @@ impl Scheduler {
             let shown: Vec<&str> = notes.refused.iter().take(3).map(String::as_str).collect();
             self.notify(
                 "watcher-error",
-                "Watcher skipped files",
+                "Automation skipped files",
                 &format!(
-                    "Watcher '{}': {} characters that are not safe in a workflow, such as quotes or $. Rename to use: {}{}",
+                    "Automation '{}': {} characters that are not safe in a workflow, such as quotes or $. Rename to use: {}{}",
                     watcher.name,
                     count(notes.refused.len(), "file name has", "file names have"),
                     shown.join(", "),
@@ -717,9 +717,9 @@ impl Scheduler {
         if notes.overflow > 0 {
             self.notify(
                 "watcher-error",
-                "Watcher skipped files",
+                "Automation skipped files",
                 &format!(
-                    "Watcher '{}': too many files arrived at once. {MAX_WAITING} wait for a run and {} left out. Save a file again to use it.",
+                    "Automation '{}': too many files arrived at once. {MAX_WAITING} wait for a run and {} left out. Save a file again to use it.",
                     watcher.name,
                     count(notes.overflow, "was", "were")
                 ),

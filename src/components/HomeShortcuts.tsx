@@ -1,13 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
-import { getBackend, mayEdit, mayRun } from '../lib/backend';
-import type { RunStamp } from '../lib/dashboard';
+import { useEffect, useState } from 'react';
+import { getBackend, mayEdit } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
-import {
-  MOST_SHORTCUTS,
-  savedShortcuts,
-  SHORTCUTS_SETTING,
-  shortcutsOf,
-} from '../lib/home-shortcuts';
+import { MOST_SHORTCUTS, savedShortcuts, SHORTCUTS_SETTING } from '../lib/home-shortcuts';
 import { useAppStore } from '../store';
 import { Icon } from './Icon';
 import './HomeShortcuts.css';
@@ -94,80 +88,5 @@ export function ShortcutButton({
     >
       <Icon name="bookmark" size={16} />
     </button>
-  );
-}
-
-/** What this person starts by hand, one press away. */
-export function HomeShortcuts({
-  stamps,
-  now,
-  chosen,
-  onToggle,
-  onOpen,
-}: {
-  stamps: readonly RunStamp[];
-  now: number;
-  chosen: readonly string[];
-  onToggle: (id: string, name: string) => void;
-  onOpen: (id: string, run: boolean) => void;
-}): React.JSX.Element | null {
-  const workflows = useAppStore((s) => s.workflows);
-  const schedules = useAppStore((s) => s.schedules);
-  const watchers = useAppStore((s) => s.watchers);
-  const startsByItself = useMemo(
-    () =>
-      new Set(
-        [...schedules, ...watchers]
-          .filter((one) => one.enabled)
-          .map((one) => one.workflowId),
-      ),
-    [schedules, watchers],
-  );
-  const shortcuts = shortcutsOf({
-    workflows,
-    stamps,
-    chosen,
-    startsByItself,
-    now,
-    most: 6,
-  });
-  if (shortcuts.length === 0) return null;
-  return (
-    <section className="home-shortcuts" aria-labelledby="home-shortcuts-title">
-      <h2 id="home-shortcuts-title" className="section-title">
-        Your shortcuts
-      </h2>
-      <ul>
-        {shortcuts.map(({ workflow, why }) => (
-          <li key={workflow.id} className="home-shortcut-card">
-            <button
-              type="button"
-              className="home-shortcut-open"
-              onClick={() => onOpen(workflow.id, false)}
-            >
-              <strong>{workflow.name}</strong>
-              <span className="field-hint">{why}</span>
-            </button>
-            <ShortcutButton
-              id={workflow.id}
-              name={workflow.name}
-              chosen={chosen}
-              onToggle={onToggle}
-            />
-            {mayRun() && (
-              <button
-                type="button"
-                className="btn btn-primary btn-icon"
-                aria-label={`Run ${workflow.name}`}
-                title="Run it"
-                onClick={() => onOpen(workflow.id, true)}
-              >
-                <Icon name="play" size={16} />
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }

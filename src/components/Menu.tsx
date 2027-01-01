@@ -48,6 +48,7 @@ export function MenuButton({
   allowed,
   disabled,
   className = 'btn btn-ghost',
+  help,
   children,
 }: {
   /** The button's accessible name, e.g. "More workflow actions". */
@@ -57,6 +58,8 @@ export function MenuButton({
   allowed?: (item: MenuItem) => boolean;
   disabled?: boolean;
   className?: string;
+  /** What the help of the page finds in this menu (`data-help`). */
+  help?: string | undefined;
   children?: React.ReactNode;
 }): React.JSX.Element {
   const simple = useSimple();
@@ -182,7 +185,7 @@ export function MenuButton({
   );
 
   return (
-    <span className="menu-anchor">
+    <span className="menu-anchor" data-help={help}>
       <button
         ref={button}
         type="button"

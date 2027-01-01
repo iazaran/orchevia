@@ -91,8 +91,8 @@ it('drafts a workflow from the same text', () => {
   fireEvent.change(screen.getByRole('combobox'), {
     target: { value: 'Collect the news of my town' },
   });
-  fireEvent.click(screen.getByRole('option', { name: /Draft a workflow/ }));
-  expect(useAppStore.getState().pendingIntent).toEqual({
+  fireEvent.click(screen.getByRole('option', { name: /Build with AI/ }));
+  expect(useAppStore.getState().pendingIntent).toMatchObject({
     kind: 'generate',
     goal: 'Collect the news of my town',
   });
@@ -126,7 +126,7 @@ describe('business apps', () => {
     render(<CommandPalette onClose={vi.fn()} onOpenWizard={vi.fn()} />);
     type('Who owes me money?');
     const actions = found().findIndex((name) => name.startsWith('List unpaid invoices'));
-    const draft = found().findIndex((name) => name.startsWith('Draft a workflow'));
+    const draft = found().findIndex((name) => name.startsWith('Build with AI'));
     expect(actions).toBeGreaterThanOrEqual(0);
     expect(actions).toBeLessThan(draft);
   });
@@ -173,5 +173,39 @@ describe('business apps', () => {
     type('List unpaid invoices in Odoo');
     expect(screen.queryByRole('option', { name: /Odoo/ })).toBeNull();
     vi.restoreAllMocks();
+  });
+});
+
+describe('everyday words', () => {
+  const first = (words: string): string | null => {
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: words } });
+    return screen.getAllByRole('option')[0]?.textContent ?? null;
+  };
+
+  it.each([
+    ['dark', 'AppearanceSettings'],
+    ['language', 'LanguageSettings'],
+    ['mailbox', 'MailboxesSettings'],
+    ['connect mail', 'MailboxesSettings'],
+    ['stop automation', 'AutomationsGo to'],
+    ['connect phone', 'Connected devicesSettings'],
+    ['connect an ai', 'Connect an AIAction'],
+  ])('find the page for “%s”', (words, place) => {
+    useAppStore.setState({ workflows: [] });
+    render(<CommandPalette onClose={vi.fn()} onOpenWizard={vi.fn()} />);
+    expect(first(words)).toBe(place);
+  });
+
+  it('open the part of the page that was asked for', () => {
+    render(<CommandPalette onClose={vi.fn()} onOpenWizard={vi.fn()} />);
+    // Nobody asked yet, so these stay out of the list.
+    expect(screen.queryByRole('option', { name: /^Appearance/ })).toBeNull();
+    first('dark');
+    fireEvent.click(screen.getByRole('option', { name: /^Appearance/ }));
+    expect(useAppStore.getState()).toMatchObject({
+      view: 'settings',
+      pendingSettingsSection: 'settings-look',
+    });
+    useAppStore.setState({ pendingSettingsSection: null });
   });
 });

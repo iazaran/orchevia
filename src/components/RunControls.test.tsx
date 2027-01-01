@@ -142,7 +142,10 @@ it('begins with the questions in the simple view', async () => {
   );
   const { unmount } = render(dialog({}));
   await screen.findByRole('dialog');
-  expect(screen.getByRole('button', { name: /^Dry run/ })).toBeVisible();
+  // A dry run is for developers: it waits with the other things few people need.
+  const ways = screen.getByText('More ways to run').closest('details');
+  expect(ways).not.toHaveAttribute('open');
+  expect(ways).toContainElement(screen.getByText('Dry run'));
   const more = screen.getByText('Memory and limits (optional)').closest('details');
   expect(more).not.toHaveAttribute('open');
   expect(more).toContainElement(screen.getByLabelText('Memory (optional)'));
@@ -170,6 +173,26 @@ it('begins with the questions in the simple view', async () => {
     'true',
   );
   act(() => setUiMode('advanced'));
+});
+
+it('counts the answers that are missing before it says Ready', async () => {
+  __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Letters');
+  workflow.inputs = [
+    { name: 'guest', label: 'Guest', required: true },
+    { name: 'day', label: 'Day', required: true },
+    { name: 'note', label: 'Note' },
+  ];
+  render(<StartRunDialog workflow={workflow} onStart={vi.fn()} onClose={vi.fn()} />);
+  const field = (name: RegExp): HTMLElement => screen.getByRole('textbox', { name });
+  expect(await screen.findByText('2 answers are missing')).toBeVisible();
+  fireEvent.change(field(/^Guest/), { target: { value: 'Noor' } });
+  expect(screen.getByText('1 answer is missing')).toBeVisible();
+  expect(screen.queryByText('Ready')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Go to the answer' }));
+  expect(field(/^Day/)).toHaveFocus();
+  fireEvent.change(field(/^Day/), { target: { value: 'Monday' } });
+  expect(await screen.findByText('Ready')).toBeVisible();
 });
 
 it('keeps a dry run when another window turns on the simple view', async () => {
@@ -513,9 +536,8 @@ it('shows declared tools the profile lacks before a live run and adds them', asy
       <ConfirmHost />
     </>,
   );
-  const notice = screen.getByText(
-    'Some steps need more than their AI agent is allowed to do.',
-  ).parentElement as HTMLElement;
+  const notice = screen.getByText('Some steps need more than their AI is allowed to do.')
+    .parentElement as HTMLElement;
   expect(notice).toHaveTextContent('Implementer');
   expect(notice).toHaveTextContent(
     'use the app jira, run “gh pr” with anything after it',
@@ -524,7 +546,7 @@ it('shows declared tools the profile lacks before a live run and adds them', asy
   fireEvent.click(await screen.findByRole('button', { name: 'Allow' }));
   await waitFor(() =>
     expect(
-      screen.queryByText('Some steps need more than their AI agent is allowed to do.'),
+      screen.queryByText('Some steps need more than their AI is allowed to do.'),
     ).not.toBeInTheDocument(),
   );
   const [saved] = await backend.listAgentProfiles();
@@ -619,7 +641,7 @@ it('keeps the CLI settings when chosen and then lists the missing tools', async 
     screen.getByRole('button', { name: 'Only what is allowed in the program' }),
   );
   expect(
-    await screen.findByText('Some steps need more than their AI agent is allowed to do.'),
+    await screen.findByText('Some steps need more than their AI is allowed to do.'),
   ).toBeInTheDocument();
   expect(await backend.getSetting('agents.permissionDefault')).toBe('cliSettings');
   expect((await backend.listAgentProfiles())[0]?.permissionLevel).toBeUndefined();

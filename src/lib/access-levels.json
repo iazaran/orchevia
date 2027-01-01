@@ -70,7 +70,10 @@
     "desktop_info",
     "browser_alerts",
     "save_browser_alerts",
-    "test_browser_alerts"
+    "test_browser_alerts",
+    "list_chats",
+    "open_chat",
+    "chat_lines"
   ],
   "operate": [
     "run_workflow",
@@ -105,6 +108,9 @@
     "run_changes",
     "browse_folder",
     "git_branches",
-    "git_current_branch"
+    "git_current_branch",
+    "chat_seen",
+    "answer_chat",
+    "set_chat_state"
   ]
 }

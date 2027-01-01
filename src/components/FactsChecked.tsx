@@ -1,6 +1,7 @@
 // What is known about the facts and promises in a text (v1.2.0): each one with
 // the exact words of its source, and those without one marked in the text.
 import { useId } from 'react';
+import { shown } from '../lib/language';
 import { spokenTime, type Claim, type ClaimVerdict, type Passage } from '../lib/claims';
 import {
   markProblems,
@@ -108,6 +109,16 @@ function AllowOnce({
         value={note ?? ''}
         onChange={(event) => onNote(event.target.value)}
       />
+      {(note ?? '') === '' && (
+        <button
+          type="button"
+          className="btn"
+          disabled={locked}
+          onClick={() => onNote(shown('I know that this is right.'))}
+        >
+          I know that this is right
+        </button>
+      )}
       <button
         type="button"
         className="btn btn-ghost"

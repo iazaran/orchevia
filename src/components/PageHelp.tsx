@@ -1,10 +1,10 @@
-import { mayEdit, pairedBrowser } from '../lib/backend';
+import { mayEdit, mayRun, pairedBrowser } from '../lib/backend';
 import { guideUrl, PAGE_HELP, type HelpAction } from '../lib/page-help';
 import { useAppStore } from '../store';
 import { Icon } from './Icon';
 import { openClickedLink } from './Markdown';
 import { Modal } from './Modal';
-import { AI_STEP, WORK_STEP } from './OnboardingWizard';
+import { WORK_STEP } from './OnboardingWizard';
 import './PageHelp.css';
 
 const store = useAppStore.getState;
@@ -16,18 +16,31 @@ function follow(action: HelpAction): void {
   } else if (action === 'teach') store().setTeachOpen(true);
   else if (action === 'folder') store().setLookout({ kind: 'folder' });
   else if (action === 'advisor') store().setView('advisor');
-  else store().setWizardOpen(true, action === 'work' ? WORK_STEP : AI_STEP);
+  else if (action === 'connectAi') store().setConnectAiOpen(true);
+  else store().setWizardOpen(true, WORK_STEP);
 }
 
-const placeOf = (point: string): HTMLElement | null => {
-  const found = document.querySelector<HTMLElement>(`[data-help="${point}"]`);
-  return found?.closest('[hidden]') === null ? found : null;
-};
+/** A page can have a part twice, once for a phone, of which one is not drawn. */
+function isDrawn(place: HTMLElement): boolean {
+  for (let at: HTMLElement | null = place; at !== null; at = at.parentElement)
+    if (at.hidden || getComputedStyle(at).display === 'none') return false;
+  return true;
+}
+
+const placeOf = (point: string): HTMLElement | null =>
+  [
+    ...document.querySelectorAll<HTMLElement>(`[data-help~="${point}"], [id="${point}"]`),
+  ].find(isDrawn) ?? null;
 
 /** Brings a part of the page into view and marks it for a moment. */
 export function pointAt(point: string): void {
   const place = placeOf(point);
   if (place === null) return;
+  // A part that is folded shows nothing until it opens.
+  for (let at = place.closest('details'); at !== null;) {
+    at.open = true;
+    at = at.parentElement?.closest('details') ?? null;
+  }
   place.scrollIntoView({ block: 'center', inline: 'nearest' });
   place.classList.add('help-pointed');
   const target = place.matches('button, input, textarea, [tabindex]')
@@ -42,6 +55,8 @@ export function PageHelp(): React.JSX.Element {
   const view = useAppStore((s) => s.view);
   const setHelpOpen = useAppStore((s) => s.setHelpOpen);
   const help = PAGE_HELP[view];
+  const inBrowser = mayRun() ? help.inBrowser : (help.onlyLooking ?? help.inBrowser);
+  const ways = help.ways.filter(({ acts }) => acts !== true || mayRun());
   const close = (): void => setHelpOpen(false);
   // The window gives the focus back when it closes: whatever comes after waits.
   const then = (next: () => void): void => {
@@ -59,14 +74,14 @@ export function PageHelp(): React.JSX.Element {
       <h2 className="modal-title">{help.title}</h2>
       <div className="modal-body">
         <p className="page-help-what">{help.what}</p>
-        {help.inBrowser !== undefined && pairedBrowser() !== null && (
+        {inBrowser !== undefined && pairedBrowser() !== null && (
           <p className="page-help-note page-help-place">
             <Icon name="home" size={16} />
-            <span>{help.inBrowser}</span>
+            <span>{inBrowser}</span>
           </p>
         )}
         <ul className="page-help-ways">
-          {help.ways.map(({ want, how, point, go }) => (
+          {ways.map(({ want, how, point, go }) => (
             <li key={want}>
               <h3>{want}</h3>
               <p>{how}</p>

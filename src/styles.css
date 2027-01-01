@@ -72,8 +72,8 @@
   --input-border: var(--border);
   --btn-bg: var(--bg-2);
   --btn-bg-hover: var(--bg-3);
-  --btn-border: var(--border);
-  --btn-ghost-border: transparent;
+  --btn-border: #bfc9da;
+  --btn-ghost-border: #ccd5e3;
   --btn-ghost-bg-hover: var(--bg-2);
   --btn-disabled-opacity: 0.5;
   --tab-selected-bg: var(--bg-3);
@@ -97,6 +97,11 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* A class that sets its own display would show it again. */
+[hidden] {
+  display: none !important;
 }
 
 html,
@@ -1088,6 +1093,10 @@ button.setup-issue:focus-visible {
   color: var(--node-accent, var(--accent));
   font-size: 14px;
   font-weight: 700;
+}
+/* The bright colors of the steps are too pale on white. */
+[data-theme='light'] .node-kind-icon {
+  color: color-mix(in srgb, var(--node-accent, var(--accent)) 42%, var(--text-0));
 }
 
 .orchevia-node-detail {
@@ -2790,6 +2799,13 @@ fieldset > .check-row + .field {
   color: #d6e2f0;
 }
 
+.md-body blockquote {
+  margin: 10px 0;
+  padding: 2px 0;
+  padding-inline-start: 14px;
+  border-inline-start: 3px solid var(--border);
+}
+
 .md-body hr {
   border: none;
   border-top: 1px solid var(--border);
@@ -2946,6 +2962,12 @@ fieldset > .check-row + .field {
   gap: 8px;
   margin-bottom: 14px;
   flex-wrap: wrap;
+}
+/* While a run waits, what is known about it stands below the question. */
+.run-about {
+  margin-bottom: 16px;
+  padding-top: 2px;
+  border-top: 1px solid var(--border-soft);
 }
 .run-report {
   margin-bottom: 16px;
@@ -3279,7 +3301,7 @@ fieldset > .check-row + .field {
   background: transparent;
 }
 .run-step.step-skipped {
-  opacity: 0.78;
+  opacity: 0.9;
 }
 .run-step-title {
   font-size: 14px;
@@ -3746,6 +3768,7 @@ fieldset > .check-row + .field {
 .generator-panel .generator-input {
   width: 100%;
   min-height: 104px;
+  font-family: inherit;
   font-size: 14px;
   line-height: 1.5;
 }
@@ -3855,6 +3878,24 @@ fieldset > .check-row + .field {
     overflow-wrap: anywhere;
     white-space: normal;
   }
+}
+
+.automation-card .profile-facts {
+  grid-template-columns: 1fr;
+}
+
+.automation-card .profile-facts > div {
+  display: grid;
+  grid-template-columns: minmax(84px, 2fr) minmax(0, 5fr);
+  gap: 2px 12px;
+  align-items: baseline;
+}
+
+.automation-card .profile-facts dd {
+  font-family: inherit;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .profile-facts dd.profile-fact-risk {
@@ -4362,6 +4403,18 @@ fieldset > .check-row + .field {
 body:has(.phone-nav) > .notice-stack {
   bottom: calc(76px + env(safe-area-inset-bottom));
   max-height: calc(100vh - 92px);
+}
+/* The buttons of a question stay at the foot of its run, and a message about that
+   question must not lie on them. */
+body:has(.run-details .approval-buttons) > .notice-stack {
+  bottom: 84px;
+  max-height: calc(100vh - 100px);
+}
+@media (max-width: 640px) {
+  body:has(.run-details .approval-buttons) > .notice-stack {
+    bottom: calc(244px + env(safe-area-inset-bottom));
+    max-height: calc(100vh - 260px);
+  }
 }
 
 .notice-stack .floating-notice {
@@ -5070,6 +5123,10 @@ body:has(.phone-nav) > .notice-stack {
     color-mix(in srgb, var(--accent) 13%, var(--bg-1)),
     var(--bg-1)
   );
+}
+.usage-enter-plans {
+  display: flex;
+  margin-top: 10px;
 }
 .usage-activity-metrics {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
@@ -7194,7 +7251,7 @@ body:has(.phone-nav) > .notice-stack {
   }
   .home-simple .home-goal-actions > .btn {
     flex: 1 1 auto;
-    min-height: 42px;
+    min-height: 44px;
   }
   .home-simple .home-examples {
     align-items: stretch;
@@ -7202,7 +7259,7 @@ body:has(.phone-nav) > .notice-stack {
   }
   .home-simple .home-examples .filter-chip {
     justify-content: flex-start;
-    min-height: 42px;
+    min-height: 44px;
   }
   .wizard-example > svg {
     display: none;
@@ -7403,7 +7460,8 @@ body:has(.phone-nav) > .notice-stack {
   align-items: center;
   justify-content: center;
   background: var(--warning);
-  color: #1a1300;
+  /* White in the light theme and dark in the dark one, where the amber is a light one. */
+  color: var(--bg-1);
   font-size: 12px;
   font-weight: 800;
 }
@@ -8108,7 +8166,7 @@ body:has(.phone-nav) > .notice-stack {
   margin-top: 4px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--kind);
+  color: var(--text-1);
 }
 
 /* Your workflows. */
@@ -8844,6 +8902,46 @@ body:has(.phone-nav) > .notice-stack {
     padding-inline: 8px;
   }
 }
+/* A wide window has the pages of Settings in a list at the side. The rows
+   before the header are for the bars that can stand above every page. */
+@media (min-width: 1100px) {
+  .main:has(> .settings-tabs) {
+    display: grid;
+    grid-template-columns: 216px minmax(0, 1fr);
+    grid-template-rows: repeat(10, auto) minmax(0, 1fr);
+  }
+  .main:has(> .settings-tabs) > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .main > .settings-topbar {
+    grid-row: 9;
+  }
+  .main > .settings-tabs {
+    grid-column: 1;
+    grid-row: 10 / 12;
+    flex-flow: column nowrap;
+    padding: 14px 10px;
+    border-bottom: 0;
+    border-inline-end: 1px solid var(--border-soft);
+    overflow-y: auto;
+  }
+  .main > .settings-tabs > .settings-tab {
+    flex-shrink: 0;
+    gap: 10px;
+    min-height: 38px;
+    text-align: start;
+    white-space: normal;
+  }
+  .main > .settings-tabs ~ .settings-section-head {
+    grid-column: 2;
+    grid-row: 10;
+  }
+  .main > .settings-tabs ~ .view {
+    grid-column: 2;
+    grid-row: 11;
+  }
+}
 .apps-view > .settings-card {
   margin-bottom: 16px;
 }
@@ -8891,6 +8989,12 @@ body:has(.phone-nav) > .notice-stack {
 .settings-facts dd {
   margin: 0;
   color: var(--text-0);
+}
+/* Two short cards beside each other, while there is room for both. */
+.settings-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
 }
 .settings-theme {
   display: grid;
@@ -10215,6 +10319,7 @@ textarea.textarea,
     flex-wrap: nowrap;
     overflow-x: auto;
     flex-shrink: 0;
+    padding-inline: 12px;
     scroll-padding: 10px;
   }
   .settings-tab {
@@ -10223,6 +10328,12 @@ textarea.textarea,
   }
   .app-shell :is(.settings-view, .view) {
     padding: 12px;
+  }
+  /* Four periods do not fit in one row here. */
+  .usage-filter-actions > .segmented {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
   }
   .app-shell
     :is(
@@ -10550,7 +10661,15 @@ textarea.textarea,
   ) {
     min-height: 44px;
   }
-  :is(.card-dismiss, .notice-dismiss, .modal-dismiss) {
+  :is(
+    .card-dismiss,
+    .notice-dismiss,
+    .modal-dismiss,
+    .btn.btn-icon,
+    .agent-profile-row .agent-icon-button,
+    .segmented-option,
+    .switch
+  ) {
     min-width: 44px;
   }
   :is(.input, .select):not(textarea, [type='checkbox'], [type='radio'], [type='color']) {
@@ -10566,7 +10685,7 @@ textarea.textarea,
   .btn.btn-inline::after {
     content: '';
     position: absolute;
-    inset: -6px 0;
+    inset: -7px 0;
   }
   .card-dismiss {
     top: 4px;
@@ -10587,13 +10706,33 @@ textarea.textarea,
   :where(label:has(> input[type='checkbox'], > input[type='radio'])) {
     padding-block: 12px;
   }
-  .home-link {
+  .home-link,
+  .help-mark {
     position: relative;
   }
   .home-link::after {
     content: '';
     position: absolute;
     inset: -13px 0;
+  }
+  .help-mark::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+  /* The whole row of a run opens it. */
+  .home-list > li {
+    position: relative;
+  }
+  .home-list-name.home-link {
+    position: static;
+  }
+  .home-list-name.home-link::after {
+    inset: 0;
+  }
+  /* Above the larger place of the link beside it. */
+  .home-workflow-run {
+    position: relative;
   }
   summary {
     min-height: 44px;
@@ -10921,4 +11060,76 @@ textarea.textarea,
 }
 .usage-more-filters[open] > summary {
   margin-bottom: 12px;
+}
+
+/* Home, assistants and building (1.5.0) */
+.home-pulse-item:has(> button) {
+  padding: 0;
+}
+.home-pulse-item > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.home-pulse-item:has(> button:hover) {
+  border-color: var(--accent);
+  color: var(--text-0);
+}
+.home-pulse-item > button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.similar-starts .filter-chip:has(> .icon, > svg) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-align: start;
+}
+.home-kinds-fold > summary {
+  width: fit-content;
+  padding-block: 6px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.home-kinds-fold > summary > h2 {
+  display: inline;
+}
+.home-kinds-fold[open] > summary {
+  margin-bottom: 8px;
+}
+.home-simple .home-workflow {
+  grid-template-areas:
+    'name keep'
+    'meta run'
+    'last run';
+  padding-block: 12px;
+}
+/* Without the picture there is no corner for it: it has a place of its own. */
+.home-simple .home-workflow > .home-keep {
+  position: static;
+  grid-area: keep;
+  justify-self: end;
+}
+.first-work-more {
+  margin-block: 6px 0;
+}
+.first-work ~ .wizard-example {
+  margin-block: 16px 12px;
+}
+@media (pointer: coarse) {
+  .home-pulse-item > button,
+  .home-kinds-fold > summary {
+    min-height: 44px;
+  }
+  .home-kinds-fold > summary {
+    align-content: center;
+  }
 }

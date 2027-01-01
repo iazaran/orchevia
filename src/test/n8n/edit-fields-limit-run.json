@@ -1,0 +1,104 @@
+{
+  "id": "102",
+  "status": "success",
+  "finished": true,
+  "startedAt": "2026-12-20T10:00:00.000Z",
+  "data": {
+    "resultData": {
+      "lastNodeExecuted": "Keep one",
+      "runData": {
+        "Manual Trigger": [
+          {
+            "executionStatus": "success",
+            "data": {
+              "main": [
+                [
+                  {
+                    "json": {}
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "Get response": [
+          {
+            "executionStatus": "success",
+            "data": {
+              "main": [
+                [
+                  {
+                    "json": {
+                      "args": {
+                        "other": "drop-this"
+                      },
+                      "headers": {
+                        "User-Agent": "demo-client",
+                        "Host": "example.invalid"
+                      },
+                      "origin": "demo-origin",
+                      "url": "https://example.invalid/get"
+                    }
+                  },
+                  {
+                    "json": {
+                      "args": {
+                        "other": "also-drop"
+                      },
+                      "headers": {
+                        "User-Agent": "second-client",
+                        "Host": "example.invalid"
+                      },
+                      "origin": "second-origin",
+                      "url": "https://example.invalid/get"
+                    }
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "Edit Fields": [
+          {
+            "executionStatus": "success",
+            "data": {
+              "main": [
+                [
+                  {
+                    "json": {
+                      "origin": "demo-origin",
+                      "User-Agent": "demo-client"
+                    }
+                  },
+                  {
+                    "json": {
+                      "origin": "second-origin",
+                      "User-Agent": "second-client"
+                    }
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "Keep one": [
+          {
+            "executionStatus": "success",
+            "data": {
+              "main": [
+                [
+                  {
+                    "json": {
+                      "origin": "demo-origin",
+                      "User-Agent": "demo-client"
+                    }
+                  }
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

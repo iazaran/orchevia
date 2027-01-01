@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../test/final-result.json';
+import { WELCOME_REPLY } from '../test/welcome-reply';
 import {
   answersSentText,
   DRY_RUN_NOTE,
@@ -12,6 +13,8 @@ import {
   reportMarkdown,
   reportResult,
   resultSection,
+  SHORT_TEXT,
+  shortResult,
   resultStepIds,
   runProgress,
   stepCounts,
@@ -514,6 +517,17 @@ describe('short results (v0.6.0)', () => {
   it('finds the text under the last Result heading', () => {
     for (const reply of fixture.replies)
       expect(resultSection(reply.text)).toBe(reply.result);
+  });
+
+  it('stands alone only when the text above it is long', () => {
+    const result = '**Booked.**';
+    const after = (above: string): string => `${above}\n\n## Result\n\n${result}`;
+    expect(shortResult(after('x'.repeat(SHORT_TEXT + 1)))).toBe(result);
+    expect(shortResult(after('x'.repeat(SHORT_TEXT)))).toBeNull();
+    // Nothing but the result: its heading says nothing new.
+    expect(shortResult(after(''))).toBe(result);
+    expect(shortResult(WELCOME_REPLY)).toBeNull();
+    expect(shortResult('Only an answer.')).toBeNull();
   });
 });
 

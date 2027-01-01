@@ -114,7 +114,7 @@ on the task and CLI. They do not substitute for necessary context or quality che
 
 Check the [recommended profiles](./agents.md#recommended-setup) before
 adding them. New helpers follow the CLI’s effort setting. Levels have different
-meanings across models and providers. Choose a different model or effort in **Settings → AI agents**.
+meanings across models and providers. Choose a different model or effort in **Settings → Your AIs**.
 Adding profiles does not run their tools. Each setup check uses your account.
 
 ## Measure with reported facts
@@ -295,13 +295,13 @@ on Agents, which now focuses on configuring profiles.
 this calendar month (UTC). Providers with a monthly plan or free use in **Your plans**
 do not count, because their steps have no price of their own. Orchevia adds an Inbox
 entry, and sends your alerts, at 80 and at 100 percent, once each month. With
-**Hold schedules and watchers** on, automations with AI steps skip their starts from
+**Hold automations** on, automations with AI steps skip their starts from
 100 percent until the next month or a higher budget. Runs that have started continue,
 and you can still start workflows yourself. Steps without a reported amount are counted
 and shown, so a budget is a guide and not a billing limit. Deleting runs does not
 lower the amount of the month.
 
-**Estimated cost** follows **Your plans**. In **Settings → AI agents**,
+**Estimated cost** follows **Your plans**. In **Settings → Your AIs**,
 choose **Plan & usage** on an agent's card, or open **Usage & costs → Plans**.
 Choose a monthly plan with the fee and optional name, pay per use, free/local,
 or leave billing unset. The editor covers detected CLIs, configured profiles
@@ -323,8 +323,10 @@ Pay per use uses the CLI's reported API value. Attempts with a missing
 dollar report stay unknown. The free/local setting allocates USD 0 and
 CLI-reported API value remains visible separately. Unattributed attempts and
 agents with unset billing leave the estimate partial.
-The overview shows the estimated cost beside the API value and, when both are
-complete, how many times the plan cost that value is; **Cost by provider** lists each provider's plan,
+The page begins with this month, the same days as on Home. The overview shows one amount: the
+estimated cost, or the API value while no plan is entered. **How this is counted** has the API
+value and, when both are complete, how many times the plan cost that value is, with the tools and
+helpers that the AIs used; **Cost by service** lists each provider's plan,
 days used, attempts, estimated cost and API value, and the daily table adds an
 estimated cost column. Each finished run's header shows its own part of the
 day's fee the same way (**Cost on your plans**). For example, a day with

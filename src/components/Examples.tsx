@@ -31,6 +31,8 @@ import { CloseButton } from './CloseButton';
 import { CompareAis } from './CompareAis';
 import { confirmDialog } from './ConfirmDialog';
 import { Icon, type IconName } from './Icon';
+import type { MenuItem } from './Menu';
+import { Modal } from './Modal';
 import { Notice } from './Notice';
 import { Switch } from './Switch';
 import { useTouchLabel } from './TouchLabel';
@@ -709,21 +711,27 @@ function PastRuns({
   );
 }
 
-/** The examples of the open workflow, in place of the step settings. */
+/** The examples of the open workflow, in place of the step settings or in a
+ * window over another page. */
 export function ExamplesPanel({
   workflow,
+  asWindow = false,
   warning,
   onSettled,
   onUse,
+  onShare,
   onClose,
 }: {
   workflow: StoredWorkflow;
+  asWindow?: boolean;
   /** The quiet test that found something after the last change. */
   warning: Trial | null;
   /** The person looked at the warning. */
   onSettled: () => void;
   /** Put a changed workflow into the editor. Says whether it is saved. */
   onUse: (workflow: Workflow) => Promise<boolean>;
+  /** Make a file of the workflow and its examples for somebody else. */
+  onShare?: () => void;
   onClose: () => void;
 }): React.JSX.Element {
   const { id, definition } = workflow;
@@ -758,12 +766,8 @@ export function ExamplesPanel({
     setStarting(false);
   };
   const stale = shown !== null && !sameWork(shown.workflow, definition);
-  return (
-    <aside className="inspector examples-panel" aria-label="Examples and tests">
-      <div className="history-head">
-        <h2>Examples and tests</h2>
-        <CloseButton variant="ghost" label="Close examples and tests" onClose={onClose} />
-      </div>
+  const content = (
+    <>
       <p className="field-hint">
         Keep past work as examples. After each change, Orchevia tries the workflow on them
         and shows what comes out differently. Nothing is sent or changed.
@@ -832,6 +836,18 @@ export function ExamplesPanel({
               onError={fail}
             />
           )}
+          {mayEdit() && onShare !== undefined && (
+            <div className="examples-section">
+              <h3>For somebody else</h3>
+              <p className="field-hint">
+                One file with made-up examples shows what the workflow does and that it
+                works.
+              </p>
+              <button type="button" className="btn" onClick={onShare}>
+                Share with examples
+              </button>
+            </div>
+          )}
         </>
       )}
       {comparing && (
@@ -842,18 +858,42 @@ export function ExamplesPanel({
           onClose={() => setComparing(false)}
         />
       )}
+    </>
+  );
+  if (asWindow)
+    return (
+      <Modal
+        label={`Examples and tests · ${definition.name}`}
+        maxWidth={720}
+        className="examples-window"
+        onClose={onClose}
+        onBackdrop={onClose}
+      >
+        <h2 className="modal-title">
+          Examples and tests · <bdi>{definition.name}</bdi>
+        </h2>
+        <div className="modal-body examples-panel">{content}</div>
+      </Modal>
+    );
+  return (
+    <aside className="inspector examples-panel" aria-label="Examples and tests">
+      <div className="history-head">
+        <h2>Examples and tests</h2>
+        <CloseButton variant="ghost" label="Close examples and tests" onClose={onClose} />
+      </div>
+      {content}
     </aside>
   );
 }
 
 /** Keep a finished run, so that later changes are tested on it. */
-export function KeepExampleButton({
+export function useKeepExample({
   run,
   onMessage,
 }: {
   run: StoredRun;
   onMessage: (text: string, variant?: 'info' | 'error') => void;
-}): React.JSX.Element | null {
+}): MenuItem | null {
   const [busy, setBusy] = useState(false);
   const known = useAppStore((s) => s.workflows.some((w) => w.id === run.workflowId));
   if (
@@ -863,25 +903,23 @@ export function KeepExampleButton({
     isOnce(run)
   )
     return null;
-  return (
-    <button
-      className="btn btn-ghost"
-      disabled={busy}
-      title="Later changes of this workflow are tested on it"
-      onClick={() => {
-        setBusy(true);
-        void getBackend()
-          .keepExample(run.id)
-          .then(({ name }) =>
-            onMessage(
-              `“${name}” is an example now. Orchevia tries later changes of this workflow on it.`,
-            ),
-          )
-          .catch((err: unknown) => onMessage(errorMessage(err), 'error'))
-          .finally(() => setBusy(false));
-      }}
-    >
-      Keep as an example
-    </button>
-  );
+  return {
+    id: 'example',
+    label: 'Keep as an example',
+    icon: 'flask',
+    title: 'Later changes of this workflow are tested on it',
+    disabled: busy,
+    onSelect: () => {
+      setBusy(true);
+      void getBackend()
+        .keepExample(run.id)
+        .then(({ name }) =>
+          onMessage(
+            `“${name}” is an example now. Orchevia tries later changes of this workflow on it.`,
+          ),
+        )
+        .catch((err: unknown) => onMessage(errorMessage(err), 'error'))
+        .finally(() => setBusy(false));
+    },
+  };
 }

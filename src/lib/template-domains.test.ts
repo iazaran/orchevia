@@ -7,6 +7,7 @@ import {
   templateDomain,
   templateNeeds,
 } from './template-domains';
+import moreWords from './template-words.json';
 
 it('puts every built-in in a domain shown on Home and Templates', () => {
   const byDomain = new Map<string, string[]>();
@@ -51,6 +52,9 @@ it('puts every built-in in a domain shown on Home and Templates', () => {
     'interview-questions',
     'candidate-answers',
     'job-ad',
+    'answer-messages',
+    'requests-from-messages',
+    'reply-when-closed',
   ]);
   expect(byDomain.get('media')).toEqual(['image-set', 'social-video-cuts']);
   expect(templateDomain('General')).toBe('other');
@@ -65,6 +69,26 @@ it('searches names, descriptions, kinds and inputs with every word', () => {
   expect(matchesTemplateSearch(blog, 'marketing')).toBe(true);
   expect(matchesTemplateSearch(blog, 'tone')).toBe(true);
   expect(matchesTemplateSearch(blog, 'blog ffmpeg')).toBe(false);
+});
+
+it('finds a template by the other words that people use for its work', () => {
+  const found = (query: string): string[] =>
+    builtinTemplates()
+      .filter((t) => matchesTemplateSearch(t, query))
+      .map(({ id }) => id);
+  for (const query of ['invoices folder', 'scan', 'scans', 'papers', 'scan my papers'])
+    expect(found(query), query).toContain('folder-table');
+  expect(found('Rechnungen')).toContain('mail-invoices');
+  expect(found('vertalen')).toEqual(['translate-document']);
+  expect(found('holiday')).toEqual(['trip-itinerary', 'reply-when-closed']);
+  // Little words alone are still looked for, and every other word has to fit.
+  expect(found('my').length).toBeLessThan(builtinTemplates().length);
+  expect(found('scan holiday')).toEqual([]);
+});
+
+it('has other words only for templates that are there', () => {
+  const ids = new Set(builtinTemplates().map(({ id }) => id));
+  expect(Object.keys(moreWords).filter((id) => !ids.has(id))).toEqual([]);
 });
 
 it('names what a template needs and checks local tools against detection', () => {

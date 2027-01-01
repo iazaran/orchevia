@@ -282,7 +282,7 @@ describe('app shell', () => {
     expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
     expect(screen.getByRole('main')).toBeInTheDocument();
     expect(
-      await screen.findByRole('button', { name: 'Inbox, 1 unread' }),
+      await screen.findByRole('button', { name: 'Inbox, 1 to look at' }),
     ).toBeInTheDocument();
     await expectNoAxeViolations();
   });
@@ -528,7 +528,7 @@ describe('Workflows view', () => {
         screen.getByRole('button', { name });
       const more = button('More workflow actions');
       await checkDialog(user, more, 'Sample workflows', 'Samples…');
-      await checkDialog(user, button('✦ Generate'), 'Generate workflow');
+      await checkDialog(user, button('✦ Build with AI'), 'Build with AI');
       await checkDialog(user, button('✦ Refine'), 'Refine workflow');
       await checkDialog(user, more, 'Save workflow as template', 'Save as template');
       await checkDialog(user, more, 'The workflow as text', 'Edit as JSON');
@@ -545,18 +545,18 @@ describe('Agents view', () => {
     await emptyBackend();
     const user = await renderView(<AgentsView />);
     await expectNoAxeViolations();
-    const opener = screen.getByRole('button', { name: '+ Add an AI' });
+    const opener = screen.getByRole('button', { name: '+ Connect an AI' });
     const picker = screen.getByLabelText('AI to add');
     for (const [kind, title] of [
-      ['custom', 'Add an AI'],
+      ['custom', 'Connect an AI'],
       ['direct', 'Connect an AI'],
     ] as const) {
       await user.selectOptions(picker, kind);
       await user.click(opener);
-      const dialog = screen.getByRole('dialog', { name: 'Add an AI' });
+      const dialog = screen.getByRole('dialog', { name: 'Connect an AI' });
       expect(within(dialog).getByRole('heading', { name: title })).toBeVisible();
       await user.keyboard('{Escape}');
-      await checkDialog(user, opener, 'Add an AI');
+      await checkDialog(user, opener, 'Connect an AI');
     }
   });
 
@@ -679,7 +679,8 @@ describe('Automations view', () => {
       const user = await renderView(<AutomationsView />);
       expect(await screen.findByText('Nightly check')).toBeInTheDocument();
       await expectNoAxeViolations();
-      await user.click(screen.getByRole('button', { name: '+ New schedule' }));
+      await user.click(screen.getByRole('button', { name: '+ New automation' }));
+      await user.click(screen.getByRole('button', { name: /^At a time/ }));
       const editor = screen.getByRole('dialog', { name: 'Schedule editor' });
       for (const cadence of [
         'Once',
@@ -698,13 +699,8 @@ describe('Automations view', () => {
       await user.click(screen.getByRole('button', { name: 'Leave' }));
       await checkDialog(
         user,
-        screen.getByRole('button', { name: '+ New schedule' }),
-        'Schedule editor',
-      );
-      await checkDialog(
-        user,
-        screen.getByRole('button', { name: '+ New watcher' }),
-        'Watcher editor',
+        screen.getByRole('button', { name: '+ New automation' }),
+        'Automation editor',
       );
     },
     SLOW,

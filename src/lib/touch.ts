@@ -15,7 +15,7 @@ import {
 } from './agents';
 import { connectionHost, mayAct } from './ai-services';
 import type { AlertChannel } from './alerts';
-import { knownAction } from './business-apps';
+import { appActionTalk, isOwnApp, knownAction } from './business-apps';
 import { factCheckOf } from './data-change';
 import type { McpServerConfig } from './integrations';
 import { shown, t } from './language';
@@ -283,6 +283,18 @@ function stepTouches(
             'Saves files into',
             config.appAction.fields.folder?.trim() || folder,
           );
+        switch (appActionTalk(config.appAction)) {
+          case 'sends':
+            return known !== null && isOwnApp(known.app)
+              ? add('sends', 'Answers people on', shown('the service they wrote on'))
+              : add('sends', 'Sends messages to', app);
+          case 'handsOver':
+            return add('changes', 'Hands conversations over to', shown('you'));
+          case 'reads':
+            return add('reads', 'Reads conversations on', shown('this computer'));
+          case null:
+            break;
+        }
         return known?.deed.reads === true
           ? add('reads', 'Reads from', app)
           : add('sends', 'Creates or changes something in', app);

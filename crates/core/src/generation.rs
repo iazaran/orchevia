@@ -756,6 +756,7 @@ fn compile_proposal_inner(
         edges,
     };
     use_strict_verdicts(&mut workflow, saved, &mut all_repairs);
+    compare_with_values(&mut workflow, saved);
     // Nodes on a cycle need an explicit visit bound; the model often forgets
     // them, so default instead of rejecting the whole proposal.
     default_cycle_bounds(&mut workflow, &mut all_repairs);
@@ -973,6 +974,18 @@ fn parse_node_kind(kind: &str) -> Result<NodeKind, String> {
         other => Err(format!(
             "Unknown node type '{other}'. Allowed: start, command, approval, agent, condition, git, github, ticket, mcp, workflow, http, data, wait, message, file, end."
         )),
+    }
+}
+
+/// A new step that compares with `{{input.closes}}` means the answer, also when
+/// the draft does not say so. In a saved step it can be a text.
+fn compare_with_values(workflow: &mut Workflow, saved: &std::collections::HashSet<String>) {
+    let new = (workflow.nodes.iter_mut()).filter(|node| !saved.contains(&node.id));
+    for clause in new
+        .filter_map(|node| node.config.condition.as_mut())
+        .flat_map(|condition| &mut condition.clauses)
+    {
+        clause.variable |= crate::conditions::compared_value(&clause.right).is_some();
     }
 }
 
@@ -1311,10 +1324,15 @@ fn compile_node_config(
         }
         NodeKind::Http => {
             if let Some(action) = config.app_action.as_ref().filter(|_| !saved) {
-                repairs.push(format!(
-                    "'{label}': {}. Choose its connection here, or later in the step.",
-                    action.title()
-                ));
+                let own = action.known().is_some_and(|(app, _)| app.is_own());
+                repairs.push(if own {
+                    format!("'{label}': {}. Check what it says.", action.title())
+                } else {
+                    format!(
+                        "'{label}': {}. Choose its connection here, or later in the step.",
+                        action.title()
+                    )
+                });
             }
             if let Some(key) = config.http.as_ref().and_then(|http| http.auth.as_ref()) {
                 if !saved {
@@ -2066,7 +2084,7 @@ Rules (violations are rejected, be precise):
   - The "file" action "record" keeps records such as invoices, orders, bookings or applicants in a .csv table, each once. Use it instead of "add" when the same thing can come twice, or when an amount or a date matters. Config: "file" {{"action":"record","path":"~/Invoices.csv","text":"{{{{node.<key>.output}}}}","records":{{"fields":[{{"name":"Source","type":"source"}},{{"name":"Supplier","type":"text","key":true}},{{"name":"Number","type":"text","key":true}},{{"name":"Date","type":"date","required":true}},{{"name":"Amount","type":"amount","required":true,"max":"5000"}},{{"name":"Currency","type":"currency","required":true}}]}}}}. "type" is text, whole, amount, currency, date, yesNo or source (the file, mail or link it comes from). The fields with "key":true together tell one record from another. "min" and "max" (amount, whole, date) only when the goal gives a limit. Add "decimals":"comma|point" or "dates":"dayFirst|monthFirst" to "records" only when the goal says how the sources write them, and "ask":true when the person wants to see each new record first. The step never guesses: it adds what is new and complete, leaves out what is there, and lets the person decide in the Inbox about what is changed, missing, unclear or unusual, so it needs no Human Approval and no Condition for that. Tell the Agent step before it to answer with a JSON list whose objects have the names of these fields, to copy amounts and dates exactly as the source writes them, and to leave a text empty when the source does not say it. Its result is JSON with "summary", "records" (the added ones) and "review"; later steps can use {{{{node.<key>.summary}}}}, {{{{node.<key>.added}}}} and {{{{node.<key>.toReview}}}}.
   - The "file" action "invoice" reads and checks electronic invoices (XML files in UBL or CII, and PDF files that carry one, such as Factur-X and ZUGFeRD) exactly and without AI. Use it instead of an Agent step when the goal is about e-invoices; ordinary PDFs and scans need separate text extraction or reading. Config: "file" {{"action":"invoice","path":"{{{{input.filePaths}}}}","invoice":{{"earlier":"~/Invoices.csv"}}}}. "path" is a file, a folder, or a value that lists files, such as {{{{input.filePaths}}}} or {{{{input.mailFiles}}}}. "text" is optional: an order as JSON or CSV to compare with. "earlier" is optional: the table of the invoices before, to notice a new bank account. Add "rules":"peppol" to "invoice" for the rules of the Peppol network. Its result is JSON {{"invoices":[...]}} with source, file, result (good, look, wrong or unread), kind, number, date, due, supplier, supplierVat, customer, order, currency, net, vat, amount, toPay, account, reference, lines and toCheck. Give it to a "record" step whose fields have such names: what has something to check waits there for the person. Later steps can use {{{{node.<key>.summary}}}}, {{{{node.<key>.problems}}}} (how many things to check, 0 when all is fine) and {{{{node.<key>.details}}}}.
   - The "file" action "makeInvoice" makes a new e-invoice as an XML file and checks it before it is saved. Config: "file" {{"action":"makeInvoice","path":"~/Invoices out/{{{{run.date}}}}.xml","text":"{{{{node.<key>.output}}}}","invoice":{{"form":"peppol"}}}}. "form" is peppol or cii. "text" is JSON with number, date, due, order, customer (name, vat, peppol, address with street, postcode, city and country) and lines (name, quantity, unit, price without VAT, vatRate). The person writes their own company into the step, so do not invent it. Its result is the path of the file. To send an e-invoice through a service of the Peppol network, use an "http" step that also has "invoice":"{{{{node.<key>.output}}}}" (the path of the file) next to "url" and "body", and write {{{{invoice.xml}}}}, {{{{invoice.base64}}}}, {{{{invoice.sender}}}} or {{{{invoice.receiver}}}} where the service wants them: the step checks the e-invoice first and never sends the same one twice.
-  - "message" sends a text to the person's Inbox and connected chat or email services. Config: "message" (required) and "subject". The person chooses where it goes after preview. Use an MCP Tool or a web request to write to other people. If explicitly asked to save a reply draft in an Outlook thread, on PASS use the unsent draft mode only. To answer a new mail in Outlook, add "draft" {{"account":"{{{{input.mailAccount}}}}","replyTo":"{{{{input.mailId}}}}"}} and leave out "subject": then "message" becomes a reply draft in the thread of that mail, and nothing is sent. It needs the workflow inputs mailAccount and mailId, which an automation for new mails fills in.
+  - "message" sends a text to the person's Inbox and connected chat or email services. Config: "message" (required) and "subject". The person chooses where it goes after preview. Use a ready action of an app, an MCP Tool or a web request to write to other people. If explicitly asked to save a reply draft in an Outlook thread, on PASS use the unsent draft mode only. To answer a new mail in Outlook, add "draft" {{"account":"{{{{input.mailAccount}}}}","replyTo":"{{{{input.mailId}}}}"}} and leave out "subject": then "message" becomes a reply draft in the thread of that mail, and nothing is sent. It needs the workflow inputs mailAccount and mailId, which an automation for new mails fills in.
 - Native Git nodes need config.gitOp with an existing tagged operation. Examples: {{"op":"status"}}, {{"op":"diffSummary"}}, {{"op":"branchCreate","name":"feature/x"}}, {{"op":"checkout","name":"feature/x"}}, {{"op":"stage","paths":["src/main.rs"]}}, {{"op":"commit","message":"Implement feature x"}}, {{"op":"worktreeAdd","path":"/tmp/feature-x","branch":"feature/x"}}, {{"op":"worktreeRemove","path":"/tmp/feature-x"}}, {{"op":"worktreeList"}}, {{"op":"remotes"}}. Never give a Git node an empty config or rely on its label as the operation.
 - Native GitHub nodes need config.githubOp with an existing tagged operation. Examples: {{"op":"prStatus"}}, {{"op":"listPrs","state":"open"}}, {{"op":"prDetails","number":12}}, {{"op":"prFiles","number":12}}, {{"op":"prChecks","number":12}}, {{"op":"createPr","title":"Feature x","base":"main","head":"feature/x","draft":true}}, {{"op":"postComment","number":12,"body":"Review note"}}, {{"op":"waitChecks","number":0}}, {{"op":"runWorkflow","workflow":"build.yml","ref":"main","inputs":{{"track":"internal"}},"artifactsDir":"artifacts"}}, {{"op":"issueDetails","number":0}}, {{"op":"listIssues","state":"open","label":"bug"}}, {{"op":"commentIssue","number":7,"body":"Fixed"}}, {{"op":"pushBranch"}}, {{"op":"askReview","number":0,"reviewers":"{{{{input.reviewers}}}}"}}, {{"op":"waitReview","number":0,"reviewer":"coderabbitai","goOn":true}}, {{"op":"answerConversations","number":0,"answers":"{{{{node.<key>.output}}}}","markSolved":true}}. Include required branches, number, and title for the chosen operation.
 - CI, builds and releases: after a push, a GitHub waitChecks step (number 0: the prNumber input, else the pushed commit) waits for CI and fails with the failed logs as its output; route its failure edge through a Condition on visits before a fix step that reads {{{{node.<key>.output}}}}, then push and wait again in a bounded loop. A runWorkflow step starts a workflow_dispatch GitHub Actions workflow (a build, a mobile app build, a store upload), waits for it and can download its artifacts into a repository folder. GitHub issues work as tickets: issueDetails (number 0: the issueNumber input) fills {{{{ticket.key}}}}, {{{{ticket.title}}}} and {{{{ticket.description}}}}. Local release tools (fastlane, eas submit, firebase deploy, netlify deploy, npx cap build) are Command steps marked as publishing and placed after a Human Approval.
@@ -2086,7 +2104,7 @@ Rules (violations are rejected, be precise):
 - For cross-agent handoffs use config.contextRefs ["<completed-node-key>"] (max 16) and contextMaxChars (256-64000, default 12000 combined excerpt characters). These append marked head/tail excerpts and retain full run logs. Include only relevant predecessors; do not also inline the same outputs in the prompt. This is truncation, not semantic summarization; choose a sufficient budget when exact detail matters. Longer sessions may cost more; no guaranteed savings. Preserve existing cost settings when assisting unless the user requests a change. Custom CLI profiles cannot use session groups.
 - Prompts are task instructions, never CLI invocations: no bare `-p`/`--model`/binary names/permission flags inside prompts. Those belong to Agent Profiles, not to the text the agent reads.
 - Labels are short canvas titles: imperative, at most ~60 characters, no file paths, no $VARIABLES, no ticket keys. Details go in the prompt/config, not the label.
-- Condition nodes: config needs "condition" like {{"logic":"or","clauses":[{{"left":"node.<key>.severity","op":"contains","right":"P0"}}]}} plus true/false labeled edges. "op" must be EXACTLY one of (camelCase, no underscores): equals, notEquals, contains, notContains, greater, less, greaterOrEqual, lessOrEqual, verdictIs.
+- Condition nodes: config needs "condition" like {{"logic":"or","clauses":[{{"left":"node.<key>.severity","op":"contains","right":"P0"}}]}} plus true/false labeled edges. "op" must be EXACTLY one of (camelCase, no underscores): equals, notEquals, contains, notContains, greater, less, greaterOrEqual, lessOrEqual, verdictIs. {{{{run.date}}}}, {{{{run.time}}}} (such as 08:30) and {{{{run.weekday}}}} (in English, such as Monday) say when the run started. greater, less, greaterOrEqual and lessOrEqual compare numbers, or two times of a day such as {{"left":"run.time","op":"greaterOrEqual","right":"18:00"}}. "right" is a plain text. To compare with an answer or a value of the run, write exactly one {{{{input.<name>}}}} or {{{{run.<name>}}}} there and add "variable":true. The result of a step cannot stand there.
 - For a yes/no AI review, tell the reviewer to reply with exactly PASS or FAIL and nothing else, and test its output with "op":"verdictIs" and "right":"PASS" or "FAIL". Any other reply fails the Condition instead of picking a branch. Never search for PASS or FAIL inside a longer reply.
 - Keep numbers bounded: timeoutSecs 1-43200 (most AI steps want 3600-14400), maxAttempts 1-10, maxVisits 1-100.
 - Reviewers and counts are exact requirements. If asked for Claude Fable once or twice based on findings, run the first Fable review, conditionally run the second Fable review only when its findings justify it, and map both to the Claude Fable profile. If asked for Codex once, include exactly one Codex review after the requested fixes. Never reuse a Codex-mapped role for a Claude review. If no matching role exists, say so in explanation and add a clearly labeled Human Approval setup gate. Do not add reviewers that nobody asked for.
@@ -3263,6 +3281,44 @@ Good luck!"#;
             clauses.iter().map(|c| c.op).collect::<Vec<_>>(),
             vec![NotContains, GreaterOrEqual, NotEquals, LessOrEqual]
         );
+    }
+
+    #[test]
+    fn a_new_step_compares_with_an_answer_and_a_saved_one_keeps_its_text() {
+        let text = r#"{"version":1,"name":"Hours","explanation":"x","inputs":[{"name":"closes","type":"text"}],"nodes":[
+{"key":"start","type":"start"},
+{"key":"late","type":"condition","label":"Late?","config":{"condition":{"logic":"and","clauses":[
+{"left":"run.time","op":"less","right":"{{input.closes}}"},
+{"left":"run.weekday","op":"equals","right":"Monday"}]}}},
+{"key":"end","type":"end"}],
+"edges":[{"from":"start","to":"late"},{"from":"late","to":"end","label":"true"},{"from":"late","to":"end","label":"false"}]}"#;
+        let proposal = parse_proposal(text).expect("parse");
+        let preview = compile_proposal(&proposal, &role_map(), "wf-1", None).expect("compile");
+        assert!(preview.blocking_errors().is_empty());
+        let marks = |workflow: &Workflow| -> Vec<bool> {
+            let conditions = workflow
+                .nodes
+                .iter()
+                .filter_map(|n| n.config.condition.as_ref());
+            let clauses = conditions.flat_map(|c| &c.clauses);
+            clauses.map(|clause| clause.variable).collect()
+        };
+        assert_eq!(marks(&preview.workflow), [true, false]);
+
+        let mut saved = preview.workflow.clone();
+        for node in &mut saved.nodes {
+            for clause in node
+                .config
+                .condition
+                .iter_mut()
+                .flat_map(|c| &mut c.clauses)
+            {
+                clause.variable = false;
+            }
+        }
+        let ids = saved.nodes.iter().map(|node| node.id.clone()).collect();
+        compare_with_values(&mut saved, &ids);
+        assert_eq!(marks(&saved), [false, false]);
     }
 
     #[test]

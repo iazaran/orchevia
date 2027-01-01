@@ -41,18 +41,21 @@ export function WorkflowInputFields({
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
   const refuse = (path: string): string | null =>
     chosenFileProblem(path, workflow, profiles, appDefault);
+  const filled = fields.filter(({ name }) => Object.hasOwn(trigger, name));
   return (
     <>
+      {filled.length > 0 && (
+        <p className="field-hint">
+          What starts it fills in{' '}
+          <span dir="auto">
+            {filled.map((input) => input.label ?? input.name).join(', ')}
+          </span>
+          .
+        </p>
+      )}
       {fields.map((input) => {
         const ownName = input.label ?? input.name;
-        if (Object.hasOwn(trigger, input.name)) {
-          return (
-            <p className="field-hint" key={input.name} dir="auto">
-              {ownName}
-              {input.required ? ' (required)' : ''} · comes from what starts it
-            </p>
-          );
-        }
+        if (Object.hasOwn(trigger, input.name)) return null;
         const overridden = Object.hasOwn(inputs, input.name);
         const value = (overridden ? inputs[input.name] : input.default) ?? '';
         if (value === '' && isOwnId(input)) return null;

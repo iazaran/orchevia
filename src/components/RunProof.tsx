@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getBackend, mayRun } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
+  comparable,
   firstLine,
   inPlainWords,
+  nothingToShow,
   PRACTICE_WORDS,
   proofGroups,
   type Evidence,
@@ -94,6 +96,14 @@ function Group({ group }: { group: ProofGroup }): React.JSX.Element {
   );
 }
 
+function Problem({ problem }: { problem: string }): React.JSX.Element {
+  return (
+    <Notice inline variant="error">
+      The checks of this run cannot be shown now: {problem}
+    </Notice>
+  );
+}
+
 /** When an online service was asked last about something of this run. */
 const askedAt = (evidence: Evidence): string | undefined =>
   evidence.about
@@ -101,8 +111,12 @@ const askedAt = (evidence: Evidence): string | undefined =>
     .sort()
     .at(-1);
 
-function LookedAt({ evidence }: { evidence: Evidence }): React.JSX.Element {
+function LookedAt({ evidence }: { evidence: Evidence }): React.JSX.Element | null {
   const asked = askedAt(evidence);
+  if (!comparable(evidence))
+    return evidence.leftOut > 0 ? (
+      <p className="proof-looked field-hint">There is more than this page shows.</p>
+    ) : null;
   return (
     <p className="proof-looked field-hint">
       <span title={formatTime(evidence.lookedAt)}>
@@ -119,8 +133,8 @@ function LookedAt({ evidence }: { evidence: Evidence }): React.JSX.Element {
       {evidence.canAsk &&
         (mayRun()
           ? asked === undefined
-            ? ' GitHub was not asked yet. “Look for changes” asks it too.'
-            : ' “Look for changes” asks GitHub too.'
+            ? ' GitHub was not asked yet. “Compare with the files now” asks it too.'
+            : ' “Compare with the files now” asks GitHub too.'
           : ' This browser may only look, so it cannot ask GitHub.')}
       {evidence.hidden > 0 &&
         (evidence.hidden === 1
@@ -132,8 +146,8 @@ function LookedAt({ evidence }: { evidence: Evidence }): React.JSX.Element {
 }
 
 /**
- * What is certain about a run: what was checked, what an AI only says, what
- * people decided and what is still open.
+ * The checks of a run: what really ran and how it ended, what an AI only says, what
+ * people decided and what is still open. One closed line when there is none of it.
  */
 export function RunProof({
   run,
@@ -189,68 +203,96 @@ export function RunProof({
     };
   }, [look, still, version]);
   if (!still) return null;
-  const groups = evidence === null ? [] : proofGroups(evidence);
-  const practice =
-    evidence?.practice === undefined ? null : PRACTICE_WORDS[evidence.practice];
-  return (
-    <section className="tool-card run-proof" aria-label="What is certain">
-      <div className="run-proof-head">
-        <h3>What is certain</h3>
-        {practice !== null && (
-          <span className="status-pill status-paused">{practice.label}</span>
+  if (evidence === null)
+    return (
+      <section className="tool-card run-proof" aria-label="Checks in this run">
+        <div className="run-proof-head">
+          <h3>Checks in this run</h3>
+        </div>
+        {problem === null ? (
+          <p className="field-hint">Looking at the run…</p>
+        ) : (
+          <>
+            <div className="run-proof-buttons">
+              <button
+                type="button"
+                className="btn"
+                disabled={busy || offline}
+                onClick={() => look(false)}
+              >
+                Try again
+              </button>
+            </div>
+            <Problem problem={problem} />
+          </>
         )}
-      </div>
+      </section>
+    );
+  const practice =
+    evidence.practice === undefined ? null : PRACTICE_WORDS[evidence.practice];
+  const askProblem = evidence.askProblem ?? '';
+  const about = (
+    <>
       <p className="field-hint">
-        What Orchevia itself saw in this run, kept apart from what an AI only says.
+        An AI can say that something works. Here you see what really ran and how it ended.
       </p>
-      {evidence === null ? (
-        problem === null && <p className="field-hint">Looking at the run…</p>
-      ) : (
-        <>
-          <p className="run-proof-first" role="status">
-            {firstLine(evidence)}
-          </p>
-          {practice !== null && <p className="run-proof-practice">{practice.hint}</p>}
-        </>
-      )}
+      <p className="run-proof-first" role="status">
+        {firstLine(evidence)}
+      </p>
+      {practice !== null && <p className="run-proof-practice">{practice.hint}</p>}
       <div className="run-proof-buttons">
-        <button
-          type="button"
-          className="btn"
-          disabled={busy || offline}
-          onClick={() => look(evidence?.canAsk === true && mayRun())}
-        >
-          {busy && evidence !== null ? 'Looking…' : 'Look for changes'}
-        </button>
-        {evidence !== null && (
-          <button type="button" className="btn" onClick={() => setSharing(true)}>
-            Prepare a copy to share
+        {comparable(evidence) && (
+          <button
+            type="button"
+            className="btn"
+            disabled={busy || offline}
+            onClick={() => look(evidence.canAsk && mayRun())}
+          >
+            {busy ? 'Looking…' : 'Compare with the files now'}
           </button>
         )}
+        <button type="button" className="btn" onClick={() => setSharing(true)}>
+          Share these checks…
+        </button>
       </div>
-      {evidence !== null && (
-        <>
-          <div className="proof-groups">
-            {groups.map((group) => (
-              <Group key={group.id} group={group} />
-            ))}
-          </div>
-          <LookedAt evidence={evidence} />
-          {evidence.askProblem !== undefined && evidence.askProblem !== '' && (
-            <Notice inline variant="warn">
-              GitHub did not answer the last time: {evidence.askProblem}
-            </Notice>
-          )}
-        </>
-      )}
-      {problem !== null && (
-        <Notice inline variant="error">
-          What is certain about this run cannot be shown now: {problem}
+      <div className="proof-groups">
+        {proofGroups(evidence).map((group) => (
+          <Group key={group.id} group={group} />
+        ))}
+      </div>
+      <LookedAt evidence={evidence} />
+      {askProblem !== '' && (
+        <Notice inline variant="warn">
+          GitHub did not answer the last time: {askProblem}
         </Notice>
       )}
-      {sharing && evidence !== null && (
-        <ShareCopy evidence={evidence} onClose={() => setSharing(false)} />
+      {problem !== null && <Problem problem={problem} />}
+    </>
+  );
+  const none = nothingToShow(evidence) && problem === null && askProblem === '';
+  return (
+    <>
+      {none ? (
+        <section aria-label="Checks in this run">
+          <details className="tool-card run-proof-none">
+            <summary>
+              <h3>Checks in this run: none</h3>
+            </summary>
+            <div className="run-proof">{about}</div>
+          </details>
+        </section>
+      ) : (
+        <section className="tool-card run-proof" aria-label="Checks in this run">
+          <div className="run-proof-head">
+            <h3>Checks in this run</h3>
+            {practice !== null && (
+              <span className="status-pill status-paused">{practice.label}</span>
+            )}
+          </div>
+          {about}
+        </section>
       )}
-    </section>
+      {sharing && <ShareCopy evidence={evidence} onClose={() => setSharing(false)} />}
+    </>
   );
 }

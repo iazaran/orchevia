@@ -303,7 +303,7 @@ it('explains an unresolved imported role and removes it when a profile is select
   });
   render(<NodeInspector />);
   expect(
-    screen.getByText(/needs an AI agent for the role 'implementation'/),
+    screen.getByText(/needs an AI for the role 'implementation'/),
   ).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Which AI does it?'), {
     target: { value: profile.id },

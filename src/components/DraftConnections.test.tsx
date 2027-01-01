@@ -91,16 +91,15 @@ async function draft(): Promise<{
       <WorkflowsView />
     </main>,
   );
-  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
   await user.type(
-    screen.getByLabelText('Describe what you want to do'),
+    screen.getByLabelText('Describe your work in your own words'),
     'List unpaid invoices',
   );
   await user.click(
-    within(screen.getByRole('dialog', { name: 'Generate workflow' })).getByRole(
-      'button',
-      { name: '✦ Generate' },
-    ),
+    within(screen.getByRole('dialog', { name: 'Build with AI' })).getByRole('button', {
+      name: '✦ Build it',
+    }),
   );
   const section = await screen.findByRole('region', {
     name: 'Connections of this draft',
@@ -201,7 +200,7 @@ it('keeps the draft when connecting is cancelled or fails', async () => {
     expect(within(section).getByRole('combobox')).toHaveValue('Pennylane'),
   );
   // What was asked for is still there too.
-  expect(screen.getByLabelText('Describe what you want to do')).toHaveValue(
+  expect(screen.getByLabelText('Describe your work in your own words')).toHaveValue(
     'List unpaid invoices',
   );
   expect(await useIt(workflow.id)).toEqual(['Pennylane', 'Pennylane']);

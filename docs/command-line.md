@@ -110,7 +110,7 @@ cancelled, or it never started when you were that fast.
   You also see the run in **Runs**. Ctrl+C stops watching, not the run.
 - **The app is not open:** the command does the run itself. Ctrl+C cancels the run
   and stops everything it started. Press it again to stop at once. Closing the
-  terminal does the same, except with `nohup`. Schedules and watchers do not run,
+  terminal does the same, except with `nohup`. Automations do not run,
   they need the app.
 
 You can open the app while a command works. Both show the same run, and **Cancel**

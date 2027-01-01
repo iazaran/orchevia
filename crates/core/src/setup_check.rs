@@ -136,7 +136,7 @@ fn check_program(
             AdapterKind::Claude => "Install Claude Code and check `claude --version` works in a terminal, or enter its full path in the form of this AI.",
             AdapterKind::Codex => "Install Codex and check `codex --version` works in a terminal, or enter its full path in the form of this AI.",
             AdapterKind::Custom => "Enter the full path of the program in the form of this AI.",
-            _ => "Follow the installation guide in Settings → AI agents, or enter its full path in the form of this AI.",
+            _ => "Follow the installation guide in Settings → Your AIs, or enter its full path in the form of this AI.",
         };
         items.push(with_hint(
             item(
@@ -243,7 +243,7 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
         Err(e) => {
             items.push(with_hint(
                 item("answered", ANSWERED, CheckStatus::Failed, clip(&e)),
-                "Change this AI in Settings → AI agents, then check again.",
+                "Change this AI in Settings → Your AIs, then check again.",
             ));
             skipped_after(&mut items, &later[1..], "Needs an answer first.");
             return items;
@@ -512,16 +512,16 @@ fn edit_refused(profile: &AgentProfile, outcome: &Outcome) -> SetupCheckItem {
                 CheckStatus::Warning,
                 format!("Steps that edit files will be refused with these allowed tools. {what}"),
             ),
-            "Let this AI use `Edit` and `Write` in Settings → AI agents (What it may do → Also what I name), or give it full access there.",
+            "Let this AI use `Edit` and `Write` in Settings → Your AIs (What it may do → Also what I name), or give it full access there.",
         ),
         PermissionLevel::AppDefault | PermissionLevel::CliSettings => {
             let settings = profile.adapter.display_name();
             let hint = if !profile.adapter.supports_profile_controls() {
                 "Look at what the program may do when nobody is there, then check again."
             } else if profile.permission_level == PermissionLevel::AppDefault {
-                "Choose “Allow everything, always” in Settings → AI agents below “What your AIs may do”, or choose what this AI may do in its own form."
+                "Choose “Allow everything, always” in Settings → Your AIs below “What your AIs may do”, or choose what this AI may do in its own form."
             } else {
-                "Choose what this AI may do in its form, in Settings → AI agents."
+                "Choose what this AI may do in its form, in Settings → Your AIs."
             };
             with_hint(
                 item(

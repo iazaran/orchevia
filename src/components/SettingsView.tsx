@@ -44,11 +44,11 @@ export const SETTINGS_SECTIONS: {
     id: 'settings',
     label: 'General',
     icon: 'settings',
-    hint: 'Version and updates, your work and how Orchevia looks',
+    hint: 'Language, how Orchevia looks, your work, and version and updates',
   },
   {
     id: 'agents',
-    label: 'AI agents',
+    label: 'Your AIs',
     icon: 'agents',
     hint: 'Who does your work: the AIs, the job of each one, and what they may do',
   },
@@ -96,6 +96,25 @@ export const SETTINGS_SECTIONS: {
   },
 ];
 
+/** The arrow keys go from one page to the next. Enter opens it. */
+function moveAmongTabs(event: React.KeyboardEvent<HTMLElement>): void {
+  const tabs = [...event.currentTarget.querySelectorAll<HTMLElement>('.settings-tab')];
+  const at = tabs.findIndex((tab) => tab === document.activeElement);
+  const to =
+    event.key === 'ArrowDown' || event.key === 'ArrowRight'
+      ? at + 1
+      : event.key === 'ArrowUp' || event.key === 'ArrowLeft'
+        ? at - 1
+        : event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? tabs.length - 1
+            : null;
+  if (at < 0 || to === null) return;
+  event.preventDefault();
+  tabs[(to + tabs.length) % tabs.length]?.focus();
+}
+
 export function isSettingsView(view: View): boolean {
   return SETTINGS_SECTIONS.some((section) => section.id === view);
 }
@@ -126,6 +145,8 @@ export function SettingsHeader({
     if (target === null) return;
     useAppStore.getState().setPendingSettingsSection(null);
     if (pending !== 'settings-section-title') target.scrollIntoView({ block: 'start' });
+    // A heading cannot take the focus by itself. A field can.
+    if (target.tabIndex < 0) target.tabIndex = -1;
     target.focus({ preventScroll: true });
   }, [pending, current]);
   return (
@@ -133,7 +154,11 @@ export function SettingsHeader({
       <div className="topbar settings-topbar">
         <h1>Settings</h1>
       </div>
-      <nav className="settings-tabs" aria-label="Settings sections">
+      <nav
+        className="settings-tabs"
+        aria-label="Settings sections"
+        onKeyDown={moveAmongTabs}
+      >
         {shown.map((item) => (
           <button
             key={item.id}
@@ -256,75 +281,54 @@ export function GeneralSettings({
             {message}
           </Notice>
         )}
-        <section className="settings-about" aria-labelledby="settings-about-title">
-          <span className="settings-about-mark" aria-hidden="true">
-            <BrandMark />
-          </span>
-          <div className="settings-about-body">
-            <div className="settings-about-title">
-              <h2 id="settings-about-title">Orchevia {version}</h2>
-              <span
-                className={`status-pill ${newer === null ? 'status-succeeded' : 'status-paused'}`}
-              >
-                {newer === null
-                  ? updateCheck?.updateAvailable !== false
-                    ? 'On this computer'
-                    : 'Up to date'
-                  : `${newer} is ready`}
-              </span>
+        <div className="settings-pair">
+          <section
+            id="settings-language"
+            className="settings-card"
+            aria-labelledby="settings-language-title"
+            tabIndex={-1}
+          >
+            <h2 id="settings-language-title" className="section-title">
+              Language
+            </h2>
+            <LanguageSelect
+              label="Language of the app"
+              onError={(error) => {
+                setMessage(errorMessage(error), 'error');
+              }}
+            />
+            <p className="field-hint">
+              {pairedBrowser() === null
+                ? 'Alerts on your phone and in other apps use it too, and what an AI writes for you. Each workflow can have another language for its results.'
+                : 'Only for this browser. The computer keeps its own language.'}
+            </p>
+          </section>
+          <section
+            id="settings-look"
+            className="settings-card"
+            aria-labelledby="settings-look-title"
+            tabIndex={-1}
+          >
+            <h2 id="settings-look-title" className="section-title">
+              Appearance
+            </h2>
+            <div className="settings-theme">
+              <ThemeToggle theme={theme} setTheme={setTheme} />
+              <div className="theme-toggle" data-help="settings-mode">
+                <span className="field-hint" aria-hidden="true">
+                  How much to show
+                </span>
+                <ModeSwitch size="small" />
+              </div>
             </div>
             <p className="field-hint">
-              {pairedBrowser()
-                ? 'Your workflows and runs stay on the computer you chose. This browser reaches it over an encrypted connection, and can keep edits that are not saved yet.'
-                : 'Your workflows and runs stay on this computer. There is no account, and nobody counts what you do.'}{' '}
-              Your AIs and connected apps get what a step gives them.
+              Simple shows what most people need, and puts the rest one click away.
+              Advanced shows every setting at once. Your workflows do the same in both.
+              This choice is for this device.
             </p>
-            <div className="settings-row">
-              {mayEdit() && (
-                <button
-                  className="btn btn-primary"
-                  onClick={() => {
-                    setWizardOpen(true);
-                  }}
-                >
-                  Run setup again
-                </button>
-              )}
-              <button
-                className="btn"
-                onClick={() => {
-                  open(GUIDE_URL);
-                }}
-              >
-                Guide
-              </button>
-              <button
-                className="btn btn-ghost"
-                onClick={() => {
-                  setShortcutsOpen(true);
-                }}
-                aria-keyshortcuts="Shift+?"
-              >
-                Keyboard shortcuts
-              </button>
-              <button
-                className="btn btn-ghost"
-                onClick={() => {
-                  open(ISSUES_URL);
-                }}
-              >
-                Report an issue
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <div id="settings-updates" className="settings-updates" tabIndex={-1}>
-          <UpdatesSection />
+          </section>
         </div>
 
-        <ConnectedWorkspace />
-        {mayEdit() && <SharedReports />}
         <section className="settings-card" aria-labelledby="settings-work-title">
           <div className="settings-card-head">
             <h2 id="settings-work-title" className="section-title">
@@ -360,47 +364,79 @@ export function GeneralSettings({
           )}
         </section>
 
-        <section className="settings-card" aria-labelledby="settings-language-title">
-          <h2 id="settings-language-title" className="section-title">
-            Language
-          </h2>
-          <LanguageSelect
-            label="Language of the app"
-            onError={(error) => {
-              setMessage(errorMessage(error), 'error');
-            }}
-          />
-          <p className="field-hint">
-            {pairedBrowser() === null
-              ? 'Alerts on your phone and in other apps use it too, and what an AI writes for you. Each workflow can have another language for its results.'
-              : 'Only for this browser. The computer keeps its own language.'}
-          </p>
-        </section>
-
-        <section className="settings-card" aria-labelledby="settings-look-title">
-          <h2 id="settings-look-title" className="section-title">
-            Appearance
-          </h2>
-          <div className="settings-theme">
-            <ThemeToggle theme={theme} setTheme={setTheme} />
-            <div className="theme-toggle" data-help="settings-mode">
-              <span className="field-hint" aria-hidden="true">
-                How much to show
-              </span>
-              <ModeSwitch size="small" />
-            </div>
-          </div>
-          <p className="field-hint">
-            Simple shows what most people need, and puts the rest one click away. Advanced
-            shows every setting at once. Your workflows do the same in both. This choice
-            is for this device.
-          </p>
-        </section>
-
+        <ConnectedWorkspace />
+        {mayEdit() && <SharedReports />}
         <PrivacySection />
 
         {/* Only someone at the computer saves or replaces its data. */}
         {!pairedBrowser() && <BackupSection />}
+
+        <section className="settings-about" aria-labelledby="settings-about-title">
+          <span className="settings-about-mark" aria-hidden="true">
+            <BrandMark />
+          </span>
+          <div className="settings-about-body">
+            <div className="settings-about-title">
+              <h2 id="settings-about-title">Orchevia {version}</h2>
+              <span
+                className={`status-pill ${newer === null ? 'status-succeeded' : 'status-paused'}`}
+              >
+                {newer === null
+                  ? updateCheck?.updateAvailable !== false
+                    ? 'On this computer'
+                    : 'Up to date'
+                  : `${newer} is ready`}
+              </span>
+            </div>
+            <p className="field-hint">
+              {pairedBrowser()
+                ? 'Your workflows and runs stay on the computer you chose. This browser reaches it over an encrypted connection, and can keep edits that are not saved yet.'
+                : 'Your workflows and runs stay on this computer. There is no account, and nobody counts what you do.'}{' '}
+              Your AIs and connected apps get what a step gives them.
+            </p>
+            <div className="settings-row">
+              <button
+                className="btn"
+                onClick={() => {
+                  open(GUIDE_URL);
+                }}
+              >
+                Guide
+              </button>
+              <button
+                className="btn btn-ghost"
+                onClick={() => {
+                  setShortcutsOpen(true);
+                }}
+                aria-keyshortcuts="Shift+?"
+              >
+                Keyboard shortcuts
+              </button>
+              <button
+                className="btn btn-ghost"
+                onClick={() => {
+                  open(ISSUES_URL);
+                }}
+              >
+                Report an issue
+              </button>
+              {mayEdit() && (
+                <button
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setWizardOpen(true);
+                  }}
+                >
+                  Run setup again
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+
+        <div id="settings-updates" className="settings-updates" tabIndex={-1}>
+          <UpdatesSection />
+        </div>
 
         <section
           id="settings-diagnostics"

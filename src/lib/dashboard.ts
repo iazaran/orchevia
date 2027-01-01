@@ -4,6 +4,8 @@
  * `Backend.runStamps` (every run in the window), never the store's capped
  * recent list.
  */
+import type { Chat } from './chats';
+import { isAboutChat } from './inbox';
 import { locale } from './language';
 import { heldBy } from './nested';
 import type { Notification, Schedule, Watcher } from './scheduler';
@@ -49,6 +51,23 @@ export function localDay(time: number): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${String(date.getFullYear())}-${month}-${day}`;
+}
+
+/** What a step knows about the start of its run (Rust `Moment`). `day` is the
+ * one of a test on past work. */
+export function runMoment(
+  time: number,
+  day = localDay(time),
+): Record<'run.date' | 'run.time' | 'run.weekday', string> {
+  const [year = 0, month = 1, date = 1] = day.split('-').map(Number);
+  return {
+    'run.date': day,
+    'run.time': localMinute(time).slice(11),
+    // Always the English name, whatever the language of the app is.
+    'run.weekday': new Date(year, month - 1, date).toLocaleDateString('en-US', {
+      weekday: 'long',
+    }),
+  };
 }
 
 export interface ActivityDay {
@@ -183,7 +202,8 @@ export function upcomingAutomations(
     });
   }
   for (const watcher of watchers) {
-    if (!watcher.enabled) continue;
+    // A message starts its workflow when it comes, so there is no time to show.
+    if (!watcher.enabled || watcher.kind === 'newMessage') continue;
     const at = watcherNextCheck(watcher);
     if (at === undefined || !Number.isFinite(Date.parse(at))) continue;
     items.push({
@@ -244,6 +264,7 @@ export function workflowHighlights(
 export type AttentionItem =
   | { kind: 'waiting'; run: StoredRun }
   | { kind: 'failed'; run: StoredRun }
+  | { kind: 'chat'; chat: Chat }
   | { kind: 'notice'; notification: Notification };
 
 /** Inbox kinds that only inform: they never need the user on Home. */
@@ -251,7 +272,7 @@ const INFORMATIONAL_KINDS = new Set(['success', 'schedule-started', 'update']);
 
 /**
  * What needs the user, most urgent first: runs waiting for a decision, then
- * unread Inbox entries that ask for something, then failures from the last
+ * customers waiting for an answer, then unread Inbox entries that ask for something, then failures from the last
  * 24 hours the Inbox does not already list and no newer run of the same
  * workflow has followed. Each run is listed once. `rest` holds what did not
  * fit in `limit`.
@@ -261,6 +282,7 @@ export function attentionItems(
   notifications: Notification[],
   now: number,
   limit = 5,
+  chats: readonly Chat[] = [],
 ): { items: AttentionItem[]; rest: AttentionItem[]; total: number } {
   const items: AttentionItem[] = [];
   const listedRuns = new Set<string>();
@@ -270,8 +292,9 @@ export function attentionItems(
       items.push({ kind: 'waiting', run });
       listedRuns.add(run.id);
     }
+  for (const chat of chats) if (chat.needsYou) items.push({ kind: 'chat', chat });
   const unread = notifications
-    .filter((n) => !n.read && !INFORMATIONAL_KINDS.has(n.kind))
+    .filter((n) => !n.read && !INFORMATIONAL_KINDS.has(n.kind) && !isAboutChat(n))
     .sort((a, b) => b.id - a.id);
   for (const notification of unread) {
     if (notification.runId !== undefined) {

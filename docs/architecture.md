@@ -175,7 +175,7 @@
 - `workflow.rs`: `agent_role` refs + `resolve_agent_roles` (schema v5);
   engine rejects unresolved roles at start.
 - Tauri: ~19 commands (generation flow, templates, memory, role map).
-  The frontend exposes **Generate** and **Refine** in Workflows. The template
+  The frontend exposes **Build with AI** and **Refine** in Workflows. The template
   gallery lists starters. Settings separates project Playbooks from run Memory.
 
 ## Readable runs and feedback (v0.2.0)
@@ -348,7 +348,7 @@ attempt, duration_ms, structured_json, …)`,
   `localStorage` mock simulates execution so contributors can iterate on UI without
   system deps. Real execution happens only in the desktop app.
 - Settings pages (`SettingsView.tsx`) share `SettingsHeader`: the page header with
-  tabs for General, AI agents, Apps, Tools & folders, Playbooks, Memory
+  tabs for General, Your AIs, Apps, Tools & folders, Playbooks, Memory
   and Usage & costs. Section actions sit below the tabs. `pendingSettingsSection` scrolls a page to a
   section (the update banner opens General → Updates).
 - `BrandIcon.tsx` draws app, AI CLI and local-tool marks from Simple Icons (CC0,

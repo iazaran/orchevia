@@ -243,9 +243,9 @@ pub fn preview(
         }
     }
     let names = (&*workflow.id, &*workflow.name, "run");
-    let today = crate::examples::day_in(chrono::Utc::now(), None);
+    let now = Moment::of(chrono::Utc::now());
     let told = crate::answer_language::of_results(workflow.defaults.as_ref(), || Language::of(db));
-    let mut vars = vars_of_rows(names, Some(today), &values, rows, told);
+    let mut vars = vars_of_rows(names, Some(now), &values, rows, told);
     let template = crate::ai_rules::task_of(workflow.defaults.as_ref(), node);
     for used in crate::prompt::referenced_variables(&template) {
         if vars.contains_key(&used) {
@@ -268,6 +268,7 @@ pub fn preview(
     let refused = crate::private_mode::strict::conflict(&privacy, node, Some(&profile), None);
     let to = Addressee::apart(db, privacy, &profile);
     let places = places_in(workflow);
+    let once = crate::once::is_known(db, &workflow.id).map_err(|e| e.to_string())?;
     let question = question(
         Parts {
             node,
@@ -277,7 +278,7 @@ pub fn preview(
             places: &places,
             correction: None,
             memory: memory.as_ref(),
-            final_step: crate::workflow::result_step_ids(workflow).contains(node_id),
+            final_step: !once && crate::workflow::result_step_ids(workflow).contains(node_id),
             rehearsal: false,
             language: Spoken::of(workflow.defaults.as_ref(), node, Language::of(db)),
             rules: crate::ai_rules::of(workflow.defaults.as_ref(), node),
@@ -389,7 +390,13 @@ pub(super) struct Question {
 fn is_text(name: &str) -> bool {
     !matches!(
         name,
-        "workflow.id" | "run.id" | "run.date" | "itemIndex" | "input.watcherKind"
+        "workflow.id"
+            | "run.id"
+            | "run.date"
+            | "run.time"
+            | "run.weekday"
+            | "itemIndex"
+            | "input.watcherKind"
     ) && !(name.starts_with("node.")
         && [".status", ".visits", ".exitCode", ".severity"]
             .iter()

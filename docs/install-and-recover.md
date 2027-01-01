@@ -92,7 +92,7 @@ Not in the file:
 - **The connection to the web workspace.** Connect the new computer again.
 
 **Restore a backup** shows what the file holds before anything changes. It works on another computer
-and on another system. Schedules and watchers come back switched off, so that two computers never do
+and on another system. Automations come back switched off, so that two computers never do
 the same work. Turn on the ones you need. A backup from a newer version needs that version.
 
 Orchevia makes a copy by itself before each update and before each restore, and keeps the last two of

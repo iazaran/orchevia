@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentRulesSection, AppsView, ToolsView } from './EnvironmentView';
 import { useAppStore } from '../store';
 import { __setMockBackendForTests, getBackend } from '../lib/backend';
-import { BUSINESS_APPS } from '../lib/business-apps';
+import { BUSINESS_APPS, isOwnApp } from '../lib/business-apps';
 import { ConfirmHost } from './ConfirmDialog';
 import { MCP_PRESETS } from '../lib/integrations';
 
@@ -15,7 +15,10 @@ it('checks only the presence of the Slack token variables', async () => {
   useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
   render(<AppsView />);
   fireEvent.click(screen.getByRole('button', { name: '+ Add an app' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Set up Slack' }));
+  // Slack has ready actions too, and its window shows both ways.
+  fireEvent.change(screen.getByLabelText('Search apps'), { target: { value: 'slack' } });
+  fireEvent.click(screen.getByRole('button', { name: /^Slack/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Set it up for AI steps' }));
   fireEvent.click(screen.getByRole('button', { name: 'Check if Orchevia sees them' }));
   expect(check).toHaveBeenCalledWith(['SLACK_MCP_XOXP_TOKEN', 'SLACK_MCP_XOXB_TOKEN']);
   expect(await screen.findByText(/✕ SLACK_MCP_XOXB_TOKEN/)).toBeInTheDocument();
@@ -138,7 +141,7 @@ it('shows a setup that is there already as set up, even under an old name', () =
     within(editor).queryByRole('button', { name: 'Set up Jira & Confluence' }),
   ).toBeNull();
   expect(
-    within(editor).getByRole('button', { name: 'Set up Slack' }),
+    within(editor).getByRole('button', { name: 'Set up Notion' }),
   ).toBeInTheDocument();
   expect(
     within(editor).getByRole('button', { name: 'Jira & Confluence, set up' }),
@@ -174,7 +177,8 @@ it('sets up a second one of an app that is there already', () => {
   });
   render(<AppsView />);
   fireEvent.click(screen.getByRole('button', { name: '+ Add an app' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Slack, set up' }));
+  fireEvent.change(screen.getByLabelText('Search apps'), { target: { value: 'slack' } });
+  fireEvent.click(screen.getByRole('button', { name: /^Slack/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Set up another one' }));
   expect(screen.getByLabelText('Name')).toHaveValue('Slack (2)');
 });
@@ -381,8 +385,9 @@ it('keeps page actions in the Settings header and the setup guide in the hint', 
     screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
   ).toEqual([
     'Apps',
-    'Business apps',
+    'Messages',
     'Mailboxes',
+    'Business apps',
     'Apps for your AI (0)',
     'Popular apps for your AI',
     'Let other AIs use your workflows',
@@ -445,7 +450,7 @@ it('lists Git, the media tools and the workspace folder on Tools & folders', () 
   ]);
 });
 
-it('groups what agents may do under AI agents', () => {
+it('groups what agents may do under Your AIs', () => {
   __setMockBackendForTests();
   useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
   render(<AgentRulesSection />);
@@ -493,7 +498,8 @@ describe('the list of all apps', () => {
 
   it('finds each business app by its name, and never says that there is none', () => {
     const editor = openList();
-    for (const { name } of BUSINESS_APPS) {
+    // The conversations are no app to connect.
+    for (const { name } of BUSINESS_APPS.filter((app) => !isOwnApp(app))) {
       look(editor, name);
       expect(businessTiles(editor), name).toContain(name);
       expect(within(editor).queryByText(/There is no ready/), name).toBeNull();

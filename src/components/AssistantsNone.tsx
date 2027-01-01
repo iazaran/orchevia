@@ -69,18 +69,14 @@ export function AssistantsNone({
       )}
       {mayEdit() && idea !== '' && (
         <p>
-          An AI can also draft a new workflow. It starts with this idea, and you can write
+          An AI can also build a new workflow. It starts with this idea, and you can write
           another one: “{idea}”
         </p>
       )}
       <div className="assistants-none-ways">
         {mayEdit() && (
-          <button
-            type="button"
-            className={ready.length > 0 ? 'btn' : 'btn btn-primary'}
-            onClick={draft}
-          >
-            Draft a workflow with AI
+          <button type="button" className="btn btn-build" onClick={draft}>
+            Build with AI
           </button>
         )}
         {onShowAll !== undefined && (

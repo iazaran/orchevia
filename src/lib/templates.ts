@@ -44,7 +44,7 @@ export function importTemplateDocument(
     if (node.config.agentRole?.trim()) delete node.config.agentProfileId;
     else
       throw new Error(
-        `The AI '${node.config.agentProfileId}' is not there. Add it in Settings → AI agents, or give the step a kind of work (agentRole).`,
+        `The AI '${node.config.agentProfileId}' is not there. Add it in Settings → Your AIs, or give the step a kind of work (agentRole).`,
       );
   }
   if (!workflow.nodes.length) throw new Error('Template workflow has no nodes.');

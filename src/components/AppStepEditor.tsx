@@ -50,10 +50,13 @@ export function ConnectionField({
   connections,
   reload,
   onChange,
+  required = false,
 }: {
   app: BusinessApp;
   deeds: readonly AppDeed[];
   account: string;
+  /** Saving the form needs it: an attempt without one goes here. */
+  required?: boolean;
   connections: AppConnection[];
   reload: () => Promise<void>;
   onChange: (account: string) => void;
@@ -102,6 +105,7 @@ export function ConnectionField({
           id={id}
           className="input"
           value={chosen?.name ?? account}
+          aria-required={required || undefined}
           aria-describedby={`${id}-help`}
           onChange={(e) => {
             setError(null);

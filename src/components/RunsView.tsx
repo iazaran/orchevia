@@ -13,6 +13,7 @@ import { UndoFiles } from './UndoFiles';
 import { runFoldersLeaving } from '../lib/leaving-folders';
 import { RunWorktree } from './RunWorktree';
 import { RunFilters, RunSearchFooter, useRunSearch } from './RunSearch';
+import { ChangeAnswer } from './ChangeAnswer';
 import { DoAgain } from './DoAgain';
 import { FactsChecked } from './FactsChecked';
 import { FailedRun } from './FailedRun';
@@ -24,6 +25,7 @@ import {
   type UsagePause,
 } from '../lib/run-controls';
 import { opinionPart, opinionsIn, shortRound } from '../lib/second-opinion';
+import { PHONE, useMedia } from '../lib/use-media';
 import { changedSince, rehearsed } from '../lib/rehearsal';
 import { RehearsalSummary, RehearsedStep } from './Rehearsal';
 import './Rehearsal.css';
@@ -41,7 +43,7 @@ import {
 } from 'react';
 import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
 import type { FindingState, GroupedFinding } from '../lib/scheduler';
-import { isMarkdown } from '../lib/markdown';
+import { isMarkdown, addressPieces } from '../lib/markdown';
 import { formatTime } from '../lib/time';
 import {
   agentContextDetails,
@@ -65,11 +67,13 @@ import {
   rawReport,
   reportMarkdown,
   reportPreview,
-  resultSection,
+  reportResult,
   resultStepIds,
   runProgress,
   runReport,
   sharedReportText,
+  SHORT_TEXT,
+  shortResult,
   stepCounts,
   looksAgain,
   rowLabel,
@@ -95,9 +99,10 @@ import { CopyButton } from './CopyButton';
 import { confirmDialog } from './ConfirmDialog';
 import { CloseButton } from './CloseButton';
 import { Icon } from './Icon';
+import { MenuButton } from './Menu';
 import { Notice, useNoticeMessage } from './Notice';
-import { KeepExampleButton } from './Examples';
-import { RememberRunButton, RunMemoryChip } from './RememberRun';
+import { RunMemoryChip } from './RememberRun';
+import { RunAgain, RunConversation, RunMore } from './RunActions';
 import { ShareReportDialog } from './SharedReports';
 import { SentToAi } from './AiTexts';
 import { PermissionDenials } from './PermissionDenials';
@@ -497,27 +502,17 @@ function StepSummaryView({
 /** Keep terminal output exact. Only link plain web addresses, with the
  * same confirmation as the Markdown viewer. Never infer success from a URL. */
 function ReportText({ text }: { text: string }): React.JSX.Element {
-  const pieces = text.split(/(https?:\/\/[^\s<>"\x60]+)/gi);
   return (
     <span className="report-prose" onClick={openClickedLink}>
-      {pieces.map((part, index) => {
-        if (index % 2 === 0) return part;
-        const url = part.replace(/[.,;!?)\]]+$/, '');
-        try {
-          const parsed = new URL(url);
-          if (parsed.username || parsed.password) return part;
-        } catch {
-          return part;
-        }
-        return (
-          <span key={index}>
-            <a href={url} rel="noopener noreferrer">
-              {url}
-            </a>
-            {part.slice(url.length)}
-          </span>
-        );
-      })}
+      {addressPieces(text).map((piece, index) =>
+        index % 2 === 0 ? (
+          piece
+        ) : (
+          <a key={index} href={piece} rel="noopener noreferrer">
+            {piece}
+          </a>
+        ),
+      )}
     </span>
   );
 }
@@ -1460,6 +1455,42 @@ export function RunsView(): React.JSX.Element {
     });
   };
 
+  const phone = useMedia(PHONE);
+  const refreshAllRuns = (): void => {
+    search.refresh();
+    void refreshRunData();
+  };
+
+  // Where a run stands. While it waits for the person, the question comes first.
+  const needsAnswer = activeRun?.status === 'paused' || waitingQuestions.length > 0;
+  const about = activeRun !== null && detailsReady && (
+    <>
+      <RunFacts
+        run={activeRun}
+        results={results}
+        workflow={runWorkflow}
+        countingWorkflow={countingWorkflow}
+        now={now}
+      />
+      {!updatingFinalSteps && countingWorkflow !== null && (
+        <RunProgressLine run={activeRun} workflow={countingWorkflow} results={results} />
+      )}
+      <FeedbackSummary
+        items={feedback}
+        workflow={runWorkflow}
+        state={activeRun.execution?.feedback}
+        live={activeRun.status === 'running' || activeRun.status === 'paused'}
+      />
+      <RunWorktree
+        run={activeRun}
+        onMessage={setMessage}
+        onChanged={() => {
+          void refreshRuns();
+        }}
+      />
+    </>
+  );
+
   return (
     <>
       {recoveryId !== null && (
@@ -1527,32 +1558,75 @@ export function RunsView(): React.JSX.Element {
           Everything your workflows did, and what is running now.
         </span>
         <div className="topbar-actions">
-          {mayEdit() && (
-            <button
-              className="btn btn-ghost danger-hover"
-              disabled={offline || runs.length === 0}
-              title="Delete every finished run. Runs that are running or waiting stay."
-              onClick={() => void clearFinished()}
-            >
-              Clear finished
-            </button>
+          {phone ? (
+            <MenuButton
+              help="runs-sent"
+              label="More for all runs"
+              items={[
+                {
+                  id: 'refresh',
+                  label: 'Refresh',
+                  icon: 'redo',
+                  onSelect: refreshAllRuns,
+                },
+                {
+                  id: 'sent',
+                  label: 'Sent and changed',
+                  icon: 'arrowRight',
+                  onSelect: () => setView('sent'),
+                },
+                {
+                  id: 'usage',
+                  label: 'Usage & costs',
+                  icon: 'usage',
+                  onSelect: () => setView('usage'),
+                },
+                ...(mayEdit()
+                  ? [
+                      {
+                        id: 'clear',
+                        label: 'Clear finished',
+                        icon: 'trash' as const,
+                        danger: true,
+                        disabled: offline || runs.length === 0,
+                        onSelect: () => void clearFinished(),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          ) : (
+            <>
+              {mayEdit() && (
+                <button
+                  className="btn btn-ghost danger-hover"
+                  disabled={offline || runs.length === 0}
+                  title="Delete every finished run. Runs that are running or waiting stay."
+                  onClick={() => void clearFinished()}
+                >
+                  Clear finished
+                </button>
+              )}
+              <button
+                className="btn btn-ghost"
+                title="Every message, comment and file that your workflows sent or wrote"
+                data-help="runs-sent"
+                onClick={() => setView('sent')}
+              >
+                Sent and changed <span aria-hidden="true">→</span>
+              </button>
+              <button
+                className="btn btn-ghost"
+                title="What your AI used and what it cost"
+                onClick={() => setView('usage')}
+              >
+                Usage & costs <span aria-hidden="true">→</span>
+              </button>
+              <button className="btn" onClick={refreshAllRuns}>
+                Refresh
+              </button>
+            </>
           )}
-          <button
-            className="btn btn-ghost"
-            title="What your AI used and what it cost"
-            onClick={() => setView('usage')}
-          >
-            Usage & costs <span aria-hidden="true">→</span>
-          </button>
-          <button
-            className="btn"
-            onClick={() => {
-              search.refresh();
-              void refreshRunData();
-            }}
-          >
-            Refresh
-          </button>
         </div>
       </div>
       <div className={`view runs-view${activeRun === null ? '' : ' one-run'}`}>
@@ -1601,6 +1675,26 @@ export function RunsView(): React.JSX.Element {
           <div className="empty-state">
             <h2>No runs yet</h2>
             <p>Do a task on Home or run a workflow, and you see here what happened.</p>
+            {mayRun() && (
+              <div className="template-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setView('home')}
+                >
+                  Do a task on Home
+                </button>
+                {workflows.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setView('workflows')}
+                  >
+                    Open Workflows
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
         {runs.length > 0 && <RunFilters search={search} workflows={workflows} />}
@@ -1791,38 +1885,12 @@ export function RunsView(): React.JSX.Element {
                     <PracticePill run={activeRun} />
                     <RunMemoryChip run={activeRun} />
                   </div>
-                  <RunFacts
-                    run={activeRun}
-                    results={results}
-                    workflow={runWorkflow}
-                    countingWorkflow={countingWorkflow}
-                    now={now}
-                  />
+                  {!needsAnswer && about}
                   {updatingFinalSteps && (
                     <p className="field-hint" role="status">
                       Updating final steps…
                     </p>
                   )}
-                  {!updatingFinalSteps && countingWorkflow !== null && (
-                    <RunProgressLine
-                      run={activeRun}
-                      workflow={countingWorkflow}
-                      results={results}
-                    />
-                  )}
-                  <FeedbackSummary
-                    items={feedback}
-                    workflow={runWorkflow}
-                    state={activeRun.execution?.feedback}
-                    live={activeRun.status === 'running' || activeRun.status === 'paused'}
-                  />
-                  <RunWorktree
-                    run={activeRun}
-                    onMessage={setMessage}
-                    onChanged={() => {
-                      void refreshRuns();
-                    }}
-                  />
                   {activeRun.execution?.nested && (
                     <StartedBy
                       key={activeRun.id}
@@ -1906,6 +1974,10 @@ export function RunsView(): React.JSX.Element {
                       key={`${activeRun.id}-${String(pendingApproval.id)}`}
                       run={activeRun}
                       row={pendingApproval}
+                      question={stepName(
+                        pendingApproval.nodeId,
+                        nodesById.get(pendingApproval.nodeId),
+                      )}
                       busy={pendingRuns.includes(`decision:${activeRun.id}`)}
                       decide={(work) => void actOnRun(activeRun.id, 'decision', work)}
                       onChecked={() => void refreshRunData()}
@@ -1977,6 +2049,8 @@ export function RunsView(): React.JSX.Element {
                         Answer questions
                       </button>
                     )}
+                    <RunAgain key={`again-${activeRun.id}`} run={activeRun} />
+                    <RunConversation run={activeRun} />
                     {!isOnce(activeRun) && (
                       <button
                         className="btn btn-ghost"
@@ -1988,22 +2062,6 @@ export function RunsView(): React.JSX.Element {
                       >
                         Show on the map
                       </button>
-                    )}
-                    {mayEdit() && !isNestedRun(activeRun) && (
-                      <KeepExampleButton
-                        run={activeRun}
-                        onMessage={(text, variant) => {
-                          setMessage(text, variant);
-                        }}
-                      />
-                    )}
-                    {mayEdit() && (
-                      <RememberRunButton
-                        run={activeRun}
-                        onMessage={(text, variant) => {
-                          setMessage(text, variant);
-                        }}
-                      />
                     )}
                     {mayRun() &&
                       (activeRun.status === 'running' ||
@@ -2020,8 +2078,14 @@ export function RunsView(): React.JSX.Element {
                           Cancel run
                         </button>
                       )}
+                    <RunMore
+                      key={`more-${activeRun.id}`}
+                      run={activeRun}
+                      onMessage={setMessage}
+                    />
                   </div>
                 </div>
+                {needsAnswer && <div className="run-about">{about}</div>}
                 <RunRecords results={results} />
                 <RunInvoices results={results} />
                 <RunSent
@@ -2083,10 +2147,13 @@ export function RunsView(): React.JSX.Element {
                   const outcomes = full.outcomes;
                   // Only a step that was asked for a short result (v0.6.0)
                   // shows one; any other reply may use the heading itself.
-                  // One run of another workflow gives back such a reply.
-                  const shortResult =
+                  // One run of another workflow gives back such a reply. A
+                  // task that is done once is not asked any more: its reply is
+                  // the answer. Earlier versions asked it too.
+                  const brief =
                     report !== undefined &&
                     runWorkflow !== null &&
+                    activeRun.execution?.wholeAnswer !== true &&
                     (resultStepIds(runWorkflow).has(report.nodeId) ||
                       runWorkflow.nodes.some(
                         (n) =>
@@ -2094,7 +2161,7 @@ export function RunsView(): React.JSX.Element {
                           n.type === 'workflow' &&
                           n.config.forEach === undefined,
                       ))
-                      ? resultSection(readableOutput(report))
+                      ? shortResult(readableOutput(report))
                       : null;
                   const reportName =
                     outcomes || report === undefined
@@ -2104,6 +2171,13 @@ export function RunsView(): React.JSX.Element {
                   const fullText = reportMarkdown(full);
                   const own = full.parts.filter((part) => part.own);
                   const [printed] = full.parts.filter((part) => !part.own);
+                  // Data is no text to read, so it is only in the full report. But
+                  // when somebody asked for it, a short one is the answer.
+                  const shown =
+                    full.place !== 'only' ||
+                    (isOnce(activeRun) &&
+                      printed !== undefined &&
+                      printed.text.trim().length <= SHORT_TEXT);
                   // A link holds the recorded output of the step alone.
                   const shared =
                     report === undefined || report.stdout.trim() === ''
@@ -2170,19 +2244,19 @@ export function RunsView(): React.JSX.Element {
                         ))}
                         {outcomes && report !== undefined && (
                           <p className="field-hint">
-                            {full.place === 'only'
-                              ? 'The full report has the output '
-                              : 'Last text output, '}
+                            {shown
+                              ? 'Last text output, '
+                              : 'The full report has the output '}
                             {reportSource}
                           </p>
                         )}
                         {printed !== undefined &&
-                          full.place !== 'only' &&
-                          (shortResult !== null ? (
+                          shown &&
+                          (brief !== null ? (
                             // The short result the step ended with (v0.6.0);
                             // the full reply opens below.
                             <div className="report-preview report-result">
-                              <MarkdownText text={reportPreview(shortResult)} />
+                              <ReportBody text={reportPreview(brief)} />
                             </div>
                           ) : (
                             <div className="report-preview">
@@ -2272,11 +2346,19 @@ export function RunsView(): React.JSX.Element {
                   );
                 })()}
                 {activeRun.status === 'succeeded' && !updatingFinalSteps && (
-                  <DoAgain
-                    key={`again-${activeRun.id}`}
-                    run={activeRun}
-                    workflow={runWorkflow}
-                  />
+                  <>
+                    <ChangeAnswer
+                      key={`change-${activeRun.id}`}
+                      run={activeRun}
+                      workflow={runWorkflow}
+                      answer={reportResult(runWorkflow, results)?.stdout ?? ''}
+                    />
+                    <DoAgain
+                      key={`again-${activeRun.id}`}
+                      run={activeRun}
+                      workflow={runWorkflow}
+                    />
+                  </>
                 )}
                 <RunProof
                   key={`proof-${activeRun.id}`}

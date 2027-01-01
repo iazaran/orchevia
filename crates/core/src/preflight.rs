@@ -467,7 +467,7 @@ impl<'a> Look<'a> {
                     Ok(trigger) => given = trigger,
                     Err(problem) => {
                         let finding = self.finding(here, "watcher-incomplete", Kind::Start, place);
-                        let fix = "Open the watcher and choose what it looks at.";
+                        let fix = "Open the automation and choose what it looks at.";
                         self.say(finding, Severity::Stops, problem, fix);
                     }
                 }
@@ -534,7 +534,7 @@ impl<'a> Look<'a> {
         let fix = if itself {
             match self.by {
                 StartedBy::Watcher(_) => {
-                    format!("Open the watcher and give “{label}” a value that fits.")
+                    format!("Open the automation and give “{label}” a value that fits.")
                 }
                 _ => format!("Open the schedule and give “{label}” a value that fits."),
             }
@@ -586,7 +586,7 @@ impl<'a> Look<'a> {
                 crate::scheduler::validate_watcher_definition(self.db, top.workflow, watcher);
             if let Err(problem) = checked.as_ref().map_err(String::as_str) {
                 if !known {
-                    let (problem, fix) = in_two(problem, "Open the watcher and save it again.");
+                    let (problem, fix) = in_two(problem, "Open the automation and save it again.");
                     let finding = Finding {
                         code: "watcher-scope",
                         ..finding
@@ -623,8 +623,8 @@ impl<'a> Look<'a> {
                 self.say(
                     of(self, "followed-workflow-missing", Kind::Start),
                     Severity::Stops,
-                    "The workflow that this watcher follows is not there any more.",
-                    "Open the watcher and choose another workflow to follow.",
+                    "The workflow that this automation follows is not there any more.",
+                    "Open the automation and choose another workflow to follow.",
                 );
             }
         }
@@ -638,8 +638,8 @@ impl<'a> Look<'a> {
                 None => self.say(
                     finding,
                     Severity::Stops,
-                    "The mailbox that this watcher reads is not connected on this computer.",
-                    "Connect it in Settings → Apps, or choose another one in the watcher.",
+                    "The mailbox that this automation reads is not connected on this computer.",
+                    "Connect it in Settings → Apps, or choose another one in the automation.",
                 ),
                 Some(account) if !account.problem.is_empty() => self.say(
                     finding,
@@ -938,7 +938,7 @@ impl<'a> Look<'a> {
                 match crate::tools::wrong_program(&program) {
                     Some(problem) if crate::engine::is_executable_available(&program) => {
                         let (problem, fix) =
-                            in_two(&problem, "Choose the program again in Settings → AI agents.");
+                            in_two(&problem, "Choose the program again in Settings → Your AIs.");
                         self.say(finding, Severity::Stops, problem, fix);
                     }
                     _ => self.say(
@@ -948,7 +948,7 @@ impl<'a> Look<'a> {
                             "The AI “{}” needs the program “{program}”, which was not found on this computer.",
                             profile.name
                         ),
-                        "Install it and choose Look again in Settings → AI agents, or choose another AI in the step.",
+                        "Install it and choose Look again in Settings → Your AIs, or choose another AI in the step.",
                     ),
                 }
             }
@@ -1644,7 +1644,7 @@ impl<'a> Look<'a> {
                 of(self, "ai-may-too-little", Kind::Ai, Place::Agents),
                 Severity::MayStop,
                 problem,
-                "Change what this AI may do in Settings → AI agents, or choose another AI in the step.",
+                "Change what this AI may do in Settings → Your AIs, or choose another AI in the step.",
             );
         }
         self.reached(here, &profile);
@@ -1669,7 +1669,7 @@ impl<'a> Look<'a> {
                 about,
                 Severity::Fine,
                 why.would_go_on(&first.name, &second.name),
-                "Make the first AI ready in Settings → AI agents, or choose the other one in the step.",
+                "Make the first AI ready in Settings → Your AIs, or choose the other one in the step.",
             );
             return Some(second);
         }
@@ -1681,7 +1681,7 @@ impl<'a> Look<'a> {
                     "If {} does not answer, {} is not asked for this step. {because}",
                     first.name, second.name
                 ),
-                "Choose another AI for such a case in Settings → AI agents.",
+                "Choose another AI for such a case in Settings → Your AIs.",
             );
         }
         None
@@ -1710,7 +1710,7 @@ impl<'a> Look<'a> {
                         finding,
                         Severity::Fine,
                         format!("Orchevia cannot see whether the AI “{}” is signed in.", profile.name),
-                        "To be sure, check it in Settings → AI agents. That gives it one small task, on your plan.",
+                        "To be sure, check it in Settings → Your AIs. That gives it one small task, on your plan.",
                     );
                 }
             }
@@ -1731,7 +1731,7 @@ impl<'a> Look<'a> {
         let address = match connection.base() {
             Ok(address) => address,
             Err(problem) => {
-                let (problem, fix) = in_two(&problem, "Open the AI in Settings → AI agents.");
+                let (problem, fix) = in_two(&problem, "Open the AI in Settings → Your AIs.");
                 self.say(finding, Severity::Stops, problem, fix);
                 return;
             }
@@ -1844,6 +1844,21 @@ impl<'a> Look<'a> {
         }
         let account = action.account.trim();
         let finding = self.finding(here, "app-connection-missing", Kind::App, Place::Step);
+        if app.is_own() {
+            match crate::business::missing(self.db, app, "", false) {
+                Some(problem) => self.say(
+                    finding,
+                    Self::fails(here),
+                    problem,
+                    "Open Settings under Apps.",
+                ),
+                None => self.fine(
+                    finding,
+                    String::from("Your conversations are on this computer."),
+                ),
+            }
+            return;
+        }
         self.fine(
             finding.clone(),
             format!(
@@ -2229,13 +2244,13 @@ fn about(code: &str, step: bool) -> (&'static str, Kind, Place, &'static str) {
             "ai-service-not-ready",
             Kind::Ai,
             Place::Agents,
-            "Open the AI in Settings → AI agents.",
+            "Open the AI in Settings → Your AIs.",
         ),
         "agent-cli-unavailable" => (
             "program-missing",
             Kind::Program,
             Place::Agents,
-            "Install it and choose Look again in Settings → AI agents.",
+            "Install it and choose Look again in Settings → Your AIs.",
         ),
         "second-opinion-missing" => (
             "ai-missing",
@@ -2253,7 +2268,7 @@ fn about(code: &str, step: bool) -> (&'static str, Kind, Place, &'static str) {
             "ai-service-not-ready",
             Kind::Ai,
             Place::Agents,
-            "Look at this AI in Settings → AI agents, or choose another one to check the answer.",
+            "Look at this AI in Settings → Your AIs, or choose another one to check the answer.",
         ),
         "mcp-server-disabled" => (
             "app-off",

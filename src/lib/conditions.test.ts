@@ -5,7 +5,9 @@ import {
   parseCondition,
   renderCondition,
   withClauseOp,
+  type ConditionClause,
 } from './conditions';
+import shared from '../test/conditions.json';
 
 describe('condition expressions', () => {
   it('parses and evaluates contains', () => {
@@ -102,5 +104,40 @@ it('switches a clause to and from a verdict without a leftover', () => {
     left: 'a',
     op: 'equals',
     right: 'PASS',
+  });
+});
+
+describe('the cases that Rust decides as well', () => {
+  interface Case extends ConditionClause {
+    is: boolean | null;
+  }
+  const decide = (clause: ConditionClause): boolean | null => {
+    try {
+      return evalCondition({ logic: 'and', clauses: [clause] }, shared.vars);
+    } catch {
+      return null;
+    }
+  };
+  it('gives the same answers', () => {
+    for (const { is, ...clause } of shared.cases as Case[])
+      expect(decide(clause), JSON.stringify(clause)).toBe(is);
+  });
+  it('takes a text in quotes for a text, not for a value', () => {
+    for (const { text, ...wanted } of shared.texts) {
+      const config = parseCondition(text);
+      expect(config.clauses[0], text).toMatchObject(wanted);
+      expect(config.clauses[0]?.variable, text).toBe(wanted.variable);
+      expect(renderCondition(config)).toBe(text);
+    }
+  });
+  it('keeps the value when only the comparison changes', () => {
+    const clause = {
+      left: 'run.time',
+      op: 'less' as const,
+      right: '{{input.opens}}',
+      variable: true,
+    };
+    expect(withClauseOp(clause, 'greater')).toEqual({ ...clause, op: 'greater' });
+    expect(withClauseOp(clause, 'verdictIs')).not.toHaveProperty('variable');
   });
 });

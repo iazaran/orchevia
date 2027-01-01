@@ -1,7 +1,8 @@
 .phone-nav {
   display: grid;
   flex: none;
-  grid-auto-columns: minmax(0, 1fr);
+  /* “Conversations” may be wider than the others. */
+  grid-auto-columns: minmax(min-content, 1fr);
   grid-auto-flow: column;
   padding: 4px max(4px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom))
     max(4px, env(safe-area-inset-left));
@@ -29,11 +30,8 @@
 }
 /* “Bandeja de entrada” takes two lines. */
 .phone-nav > button > span:last-child {
-  max-width: 100%;
-  overflow: hidden;
   line-height: 1.2;
   text-align: center;
-  text-overflow: ellipsis;
 }
 .phone-nav > button[aria-current] {
   color: var(--accent);

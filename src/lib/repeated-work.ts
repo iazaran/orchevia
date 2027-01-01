@@ -5,6 +5,7 @@
  */
 import type { SignalSource } from './personal';
 import { ownTimeZone } from './time-zones';
+import { ANSWER_END, ANSWER_NOTE, CHANGE_NOTE } from './outputs';
 import { isPractice } from './run-controls';
 import { isNestedRun } from './nested';
 import { clockText, daysText } from './schedule-text';
@@ -210,6 +211,8 @@ const byHand = (run: StoredRun): boolean =>
   !isNestedRun(run) &&
   !run.id.startsWith('run-sched') &&
   run.inputs?.['automationKind'] === undefined &&
+  // Once more with what an event brought.
+  run.inputs?.['watcherKind'] === undefined &&
   run.execution?.startedBy === undefined &&
   run.execution?.recoveredFrom === undefined;
 
@@ -381,19 +384,67 @@ export function folderOfFiles(
   };
 }
 
-/** A task that was done once, as `taskWorkflow` got it. */
+/** The person's own words in a prompt, where `{{` would name a value. */
+export const asWritten = (words: string): string => words.trim().replace(/\{\{/g, '\\{{');
+
+/** What the AI does with the change and its earlier answer. The words before both are
+ * in `outputs.ts`, which reads around the answer. */
+const HOW_TO_CHANGE =
+  ' Give the whole new answer, not only the part that is different. Keep what the person did not ask to change, also the language. When a part of your answer is in a file, change that file.';
+const CUT_NOTE = '\n[The rest of this answer is not shown here.]';
+
+/** As much of an earlier answer as the AI gets (Rust `MAX_CONTEXT_CHARS`): some
+ * programs take the whole prompt as one argument. */
+export const MAX_EARLIER_ANSWER = 12_000;
+export const isLongAnswer = (answer: string): boolean =>
+  answer.trim().length > MAX_EARLIER_ANSWER;
+
+/** The prompt that does a task once more, with its answer so far and the change. */
+export function changedTask(prompt: string, answer: string, change: string): string {
+  const all = answer.trim();
+  const shown = isLongAnswer(all)
+    ? // Not in the middle of a sign that takes two units.
+      all.slice(0, MAX_EARLIER_ANSWER).replace(/[\uD800-\uDBFF]$/, '') + CUT_NOTE
+    : all;
+  return (
+    prompt +
+    CHANGE_NOTE +
+    asWritten(change) +
+    ANSWER_NOTE +
+    asWritten(shown) +
+    ANSWER_END +
+    HOW_TO_CHANGE
+  );
+}
+
+/** The first task with the words of the change below it, without the answer:
+ * the next change and a workflow that repeats it start from here. */
+function withoutAnswer(prompt: string): string {
+  const change = prompt.indexOf(CHANGE_NOTE);
+  const answer = prompt.indexOf(ANSWER_NOTE, change);
+  if (change === -1 || answer === -1) return prompt;
+  const words = prompt.slice(change + CHANGE_NOTE.length, answer);
+  return `${prompt.slice(0, change)}\n\n${words}`;
+}
+
+/** A task that was done once, as `taskWorkflow` got it. Null for a workflow that
+ * it did not make: the task of an assistant has other steps and values. */
 export function taskOf(
   workflow: Workflow,
 ): { prompt: string; files: readonly string[]; step: WorkflowNode } | null {
-  const step = workflow.nodes.find((node) => node.type === 'agent');
-  if (step === undefined) return null;
-  const input = workflow.inputs?.find(({ name }) => name === TASK_FILES);
+  const [start, step, end, ...more] = workflow.nodes;
+  if (start?.type !== 'start' || step?.type !== 'agent' || end?.type !== 'end')
+    return null;
+  const [input, ...others] = workflow.inputs ?? [];
+  if (more.length > 0 || others.length > 0) return null;
   const prompt = step.config.prompt ?? '';
+  if (input === undefined) return { prompt: withoutAnswer(prompt), files: [], step };
   const note = filesNote(TASK_FILES);
-  const whole = input?.kind === 'files' && prompt.endsWith(note);
+  if (input.name !== TASK_FILES || input.kind !== 'files' || !prompt.endsWith(note))
+    return null;
   return {
-    prompt: whole ? prompt.slice(0, -note.length) : prompt,
-    files: whole ? inputFiles(input.default ?? '') : [],
+    prompt: withoutAnswer(prompt.slice(0, -note.length)),
+    files: inputFiles(input.default ?? ''),
     step,
   };
 }

@@ -69,7 +69,7 @@ it('keeps the same settings in the same order across views', () => {
       .map((tab) => tab.textContent);
   const sections = [
     'General',
-    'AI agents',
+    'Your AIs',
     'Apps',
     'Keys',
     'Websites',

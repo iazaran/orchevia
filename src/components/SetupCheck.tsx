@@ -226,7 +226,7 @@ export function SetupCheckStatusLine({
 }
 
 /**
- * Check all of them in turn: used by Settings → AI agents and the setup wizard.
+ * Check all of them in turn: used by Settings → Your AIs and the setup wizard.
  * Nothing runs until the button is pressed.
  */
 export function SetupCheckPanel({
@@ -239,7 +239,7 @@ export function SetupCheckPanel({
   // the button.
   const [asked, setAsked] = useState(false);
   if (profiles.length === 0)
-    return <p className="field-hint">Add an AI on this page, then check it here.</p>;
+    return <p className="field-hint">Connect an AI on this page, then check it here.</p>;
   return (
     <div className="setup-check-panel">
       <p className="field-hint section-hint">

@@ -66,6 +66,31 @@ describe('an AI that did not answer', () => {
     expect(found.second).toContain('when Writer does not answer');
   });
 
+  it('says when the maker stopped the model', () => {
+    const old = { ...claude, model: 'claude-sonnet-4-5' };
+    const stdout = 'There is an issue with the selected model (claude-sonnet-4-5).';
+    const saying = (
+      change: Partial<StoredNodeResult>,
+      profile = old,
+    ): ReturnType<typeof failureHelp> => {
+      const structuredJson = JSON.stringify({ noAnswer: { why: 'noModel' } });
+      const ending = { row: row({ structuredJson, ...change }), reason: undefined };
+      return failureHelp(ending, node('agent'), profile, 'linux');
+    };
+    expect(saying({ stdout })).toMatchObject({
+      title: 'The AI model Claude Sonnet 4.5 is not there any more.',
+      advice: expect.stringContaining('stopped it on November 30, 2026') as string,
+      open: { view: 'agents' },
+    });
+    // The AI had another model then, or this one was still there on that day.
+    for (const found of [
+      saying({ stdout }, { ...claude, model: 'sonnet' }),
+      saying({ stdout: 'There is an issue with the selected model (my-model).' }),
+      saying({ stdout, startedAt: '2026-11-02T08:00:00Z' }),
+    ])
+      expect(found.title).toMatch(/cannot use its model/);
+  });
+
   it('offers no other AI where one is chosen or none can help', () => {
     expect(failed('planLimit', { ...claude, secondChoice: 'x' }).second).toBeUndefined();
     expect(failed('planLimit', claude, { sessionGroup: 'g' }).second).toBeUndefined();

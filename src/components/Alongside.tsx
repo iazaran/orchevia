@@ -245,7 +245,7 @@ export function useHandOver(onDone: (message: string) => void): {
             // It cannot be turned on now, and nobody has to stay here for that.
             setAsked(null);
             setError(null);
-            onDone(`Saved watcher '${asked.watcher.name}'. It is off.`);
+            onDone(`Saved automation '${asked.watcher.name}'. It is off.`);
           }
         }}
         closeDisabled={busy}

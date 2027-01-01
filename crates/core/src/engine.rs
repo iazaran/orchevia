@@ -12,6 +12,7 @@
 //! - Commands run with inherited environment but a fixed, explicit working
 //!   directory; executable + args are passed separately (no shell).
 
+use crate::examples::Moment;
 use crate::nested::Tree;
 use crate::no_answer::Why;
 use crate::run_controls::{self, RecoveryChoice, RecoveryPlan, RunExecution, RunOptions};
@@ -252,7 +253,7 @@ impl CancellationRegistry {
 /// Appended to "not found on PATH" errors. The login shell `PATH` and common
 /// install locations were already searched.
 const PATH_HINT: &str = " Your login shell PATH and common install locations were checked; \
-install it, or enter its full path in the AI or the step. Then choose Look again in Settings → AI agents, or for other tools in Settings → Tools & folders.";
+install it, or enter its full path in the AI or the step. Then choose Look again in Settings → Your AIs, or for other tools in Settings → Tools & folders.";
 
 /// Default per-command timeout (generous; AI CLIs can run long).
 const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(600);
@@ -775,7 +776,7 @@ impl Recovery {
         let run = &self.source;
         let names = (&*run.workflow_id, &*self.workflow.name, &*run.id);
         let language = told_in(db, run, &self.workflow);
-        let vars = vars_of_rows(names, Some(day_of(run)), &run.inputs, before, language);
+        let vars = vars_of_rows(names, Some(moment_of(run)), &run.inputs, before, language);
         let origins =
             crate::outside::Origins::of_start(&self.workflow, &run.inputs, &run.execution);
         checking::Judge::of(node, vars, &origins)
@@ -1263,7 +1264,7 @@ impl Engine {
                 .execution
                 .workspace
                 .clone()
-                .or_else(|| run_workspace(&self.db, workflow))
+                .or_else(|| run_workspace(&self.db, workflow, &source.inputs))
         };
         let (nested, resolved_limits) = match from {
             Some((origin, limits)) => (Some(origin), limits),
@@ -1313,6 +1314,8 @@ impl Engine {
             // What it takes over is written in this one.
             language: source.execution.language.clone(),
             child_pause: None,
+            whole_answer: (source.execution.file.as_ref())
+                .is_some_and(run_controls::RunFile::is_once),
             file: source.execution.file.clone(),
             // A new run: its own cutoff and rounds. Unhandled feedback of
             // the failed run is carried over as pending. A reused publishing
@@ -1344,7 +1347,14 @@ impl Engine {
             && !execution.options.practice()
             && !self.db.recovery_request_exists(request_id)?
         {
-            self.ensure_workspace_free(workflow)?;
+            self.ensure_workspace_free(workflow, execution.workspace.as_deref())?;
+        }
+        if !execution.options.practice() && !self.db.recovery_request_exists(request_id)? {
+            self.ensure_task_folder_free(
+                workflow,
+                execution.workspace.as_deref(),
+                execution.whole_answer,
+            )?;
         }
         if !self.db.recovery_request_exists(request_id)? {
             execution.worktree =
@@ -1385,18 +1395,62 @@ impl Engine {
     /// Steps without a folder share the workflow's workspace folder: two open
     /// runs there would overwrite each other's files (a second run replacing
     /// prompts the first is waiting to have approved). Dry runs and rehearsals
-    /// change nothing there and do not count.
-    fn ensure_workspace_free(&self, workflow: &Workflow) -> Result<(), EngineError> {
+    /// change nothing there and do not count. Runs for two conversations have
+    /// two folders.
+    fn ensure_workspace_free(
+        &self,
+        workflow: &Workflow,
+        workspace: Option<&str>,
+    ) -> Result<(), EngineError> {
+        let own = workspace.filter(|folder| crate::chats::is_chat_folder(folder));
+        let apart = |run: &crate::db::StoredRun| {
+            let other = run.execution.workspace.as_deref();
+            own.is_some() && other.is_some_and(|folder| Some(folder) != own)
+        };
         if self
             .db
             .list_active_runs()?
             .iter()
-            .any(|r| r.workflow_id == workflow.id && !r.execution.options.practice())
+            .any(|r| r.workflow_id == workflow.id && !r.execution.options.practice() && !apart(r))
         {
             return Err(EngineError::Validation(format!(
                 "'{}' {WORKSPACE_BUSY}. Let it finish, or cancel it, before starting another, or give the workflow a project folder.",
                 workflow.name
             )));
+        }
+        Ok(())
+    }
+
+    /// A task that is done again works in the folder that its earlier run left, under a
+    /// workflow of its own (`taskAgain` in `do-once.ts`). Only one run at a time may be
+    /// open there, whichever window or device started the other. Folders that people
+    /// chose for their saved workflows are not meant: there runs may meet.
+    fn ensure_task_folder_free(
+        &self,
+        workflow: &Workflow,
+        workspace: Option<&str>,
+        once: bool,
+    ) -> Result<(), EngineError> {
+        let is_once = |run: &crate::db::StoredRun| {
+            (run.execution.file.as_ref()).is_some_and(run_controls::RunFile::is_once)
+        };
+        let mut others = self.db.list_active_runs()?;
+        others.retain(|run| !run.execution.options.practice() && (once || is_once(run)));
+        if others.is_empty() {
+            return Ok(());
+        }
+        let folders = task_folders(workflow, workspace);
+        for run in others {
+            let Some(other) = self.db.get_run_workflow(&run.id)? else {
+                continue;
+            };
+            let theirs = task_folders(&other, run.execution.workspace.as_deref());
+            if folders.iter().any(|folder| theirs.contains(folder)) {
+                return Err(EngineError::Validation(format!(
+                    "'{}' {WORKSPACE_BUSY}. Let it finish, or cancel it, before starting another.",
+                    other.name
+                )));
+            }
         }
         Ok(())
     }
@@ -2189,7 +2243,7 @@ impl Engine {
         let workspace = if options.dry_run {
             None
         } else {
-            run_workspace(&self.db, workflow)
+            run_workspace(&self.db, workflow, &merged)
         };
         let worktree = if options.practice() || motif {
             None
@@ -2202,7 +2256,18 @@ impl Engine {
         let _starting = WORKSPACE_STARTS.lock().unwrap_or_else(|e| e.into_inner());
         let _turn = self.turn_to_start()?;
         if (workspace.is_some() && !options.rehearsal) || (motif && !options.dry_run) {
-            self.ensure_workspace_free(workflow)?;
+            self.ensure_workspace_free(workflow, workspace.as_deref())?;
+        }
+        let file = self
+            .db
+            .workflow_file_path(&workflow.id)?
+            .map(|path| run_controls::RunFile {
+                name: workflow.name.clone(),
+                path,
+            });
+        let once = file.as_ref().is_some_and(run_controls::RunFile::is_once);
+        if !options.practice() {
+            self.ensure_task_folder_free(workflow, workspace.as_deref(), once)?;
         }
         let _admitting = self.cancel.flags();
         self.cancel.admit()?;
@@ -2234,14 +2299,6 @@ impl Engine {
                 run_controls::resolve_limits(workflow.limits.as_ref(), options),
             ),
         };
-        let file = self
-            .db
-            .workflow_file_path(&workflow.id)?
-            .map(|path| run_controls::RunFile {
-                name: workflow.name.clone(),
-                path,
-            });
-        let once = file.as_ref().is_some_and(run_controls::RunFile::is_once);
         if by.is_some() {
             // What the workflow does by now can be more than what was allowed.
             crate::other_ais::settle(&self.db)?;
@@ -2265,6 +2322,7 @@ impl Engine {
                 event: event.cloned(),
                 started_by: by.cloned(),
                 file,
+                whole_answer: once,
                 trial: trial.map(|(trial, _)| trial.clone()),
                 alongside,
                 ..RunExecution::default()
@@ -2661,6 +2719,11 @@ impl Engine {
         let graph = Graph::build(workflow)?;
         let session_locks: SessionLocks = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
         let mut final_steps = crate::workflow::result_step_ids(workflow);
+        // The reply of a task that is done once is the answer that was asked for.
+        // A summary after it would stand in its place.
+        if (run.execution.file.as_ref()).is_some_and(run_controls::RunFile::is_once) {
+            final_steps.clear();
+        }
         // A strict condition above reads the reply: no summary may follow it.
         if let Some(origin) = &run.execution.nested {
             if crate::nested::decides(&self.db, origin)? {
@@ -6682,19 +6745,39 @@ fn command_working_dir(task: &TaskInput) -> Option<&str> {
     }
 }
 
+/// The folders that the steps name themselves, and the workspace folder of the run.
+fn task_folders(workflow: &Workflow, workspace: Option<&str>) -> Vec<std::path::PathBuf> {
+    let own = workflow
+        .nodes
+        .iter()
+        .filter_map(|node| node.config.working_dir.as_deref());
+    own.chain(workspace)
+        .map(str::trim)
+        .filter(|folder| !folder.is_empty())
+        .map(std::path::Path::new)
+        .map(|folder| crate::paths::real(folder).unwrap_or_else(|_| folder.to_path_buf()))
+        .collect()
+}
+
 /// The workspace folder of a new run: set when a Command or Agent step has
 /// no folder of its own and the workflow has no project folder.
-fn run_workspace(db: &SqliteDb, workflow: &Workflow) -> Option<String> {
+/// A run that answers a customer works in the folder of that conversation.
+fn run_workspace(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    inputs: &HashMap<String, String>,
+) -> Option<String> {
     let profiles = db.list_agent_profiles().unwrap_or_default();
     if !crate::workspace::workflow_uses_workspace(workflow, &profiles) {
         return None;
     }
     let root = crate::workspace::root(db)?;
-    Some(
-        crate::workspace::workflow_folder(&root, &workflow.name, &workflow.id)
-            .to_string_lossy()
-            .into_owned(),
-    )
+    let folder = crate::workspace::workflow_folder(&root, &workflow.name, &workflow.id);
+    let chat = inputs
+        .get("chatId")
+        .filter(|id| crate::chats::is_chat_id(id));
+    let folder = chat.map_or(folder.clone(), |id| crate::chats::chat_folder(&folder, id));
+    Some(folder.to_string_lossy().into_owned())
 }
 
 /// The workspace folder for a step that has no folder of its own, created
@@ -6721,7 +6804,7 @@ fn task_workspace(
     }
     let folder = match execution.workspace.clone() {
         Some(folder) => folder,
-        None => run_workspace(db, workflow)?,
+        None => run_workspace(db, workflow, &HashMap::new())?,
     };
     if runs {
         if let Err(error) = crate::workspace::prepare(std::path::Path::new(&folder)) {
@@ -8059,7 +8142,7 @@ fn resolve_pr_number(
             .and_then(|s| s.trim().trim_start_matches('#').parse::<u64>().ok())
             .filter(|n| *n > 0)
             .ok_or_else(|| {
-                "PR number is 0: provide inputs.prNumber (watchers pass it automatically)."
+                "PR number is 0: provide inputs.prNumber (automations pass it automatically)."
                     .to_string()
             })
     };
@@ -9792,7 +9875,7 @@ fn build_vars(
 ) -> Result<HashMap<String, String>, EngineError> {
     let rows = db.list_node_results(run_id)?;
     let run = db.get_run(run_id)?;
-    let day = run.as_ref().map(day_of);
+    let moment = run.as_ref().map(moment_of);
     let names = (workflow_id, workflow_name, run_id);
     let told = run.filter(|_| rows.iter().any(tells_people));
     let workflow = match &told {
@@ -9802,7 +9885,7 @@ fn build_vars(
     let language = told
         .zip(workflow)
         .and_then(|(run, workflow)| told_in(db, &run, &workflow));
-    Ok(vars_of_rows(names, day, inputs, &rows, language))
+    Ok(vars_of_rows(names, moment, inputs, &rows, language))
 }
 
 /// Whether Orchevia wrote a report about this result.
@@ -9823,16 +9906,20 @@ pub(crate) fn told_in(
 }
 
 /// The day that a run takes for today: a test on past work goes back to then.
-fn day_of(run: &crate::db::StoredRun) -> String {
+fn moment_of(run: &crate::db::StoredRun) -> Moment {
+    let now = Moment::of(run.started_at);
     match &run.execution.trial {
-        Some(trial) => trial.day(),
-        None => crate::examples::day_in(run.started_at, None),
+        Some(trial) => Moment {
+            day: trial.day(),
+            ..now
+        },
+        None => now,
     }
 }
 
 fn vars_of_rows(
     (workflow_id, workflow_name, run_id): (&str, &str, &str),
-    day: Option<String>,
+    moment: Option<Moment>,
     inputs: &HashMap<String, String>,
     rows: &[crate::db::StoredNodeResult],
     language: Option<crate::language::Language>,
@@ -9841,8 +9928,12 @@ fn vars_of_rows(
     vars.insert("workflow.name".to_string(), workflow_name.to_string());
     vars.insert("workflow.id".to_string(), workflow_id.to_string());
     vars.insert("run.id".to_string(), run_id.to_string());
-    if let Some(day) = day {
-        vars.insert("run.date".to_string(), day);
+    if let Some(moment) = moment {
+        if let Some(name) = moment.weekday() {
+            vars.insert("run.weekday".to_string(), name);
+        }
+        vars.insert("run.time".to_string(), moment.time);
+        vars.insert("run.date".to_string(), moment.day);
     }
     for (key, value) in inputs {
         vars.insert(format!("input.{key}"), value.clone());
@@ -13259,6 +13350,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
                         left: "node.agent1.output".into(),
                         op: ConditionOp::Contains,
                         right: "FINAL".into(),
+                        variable: false,
                     }],
                 }),
                 ..NodeConfig::default()
@@ -13385,6 +13477,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
                                 left: "input.mode".into(),
                                 op: ConditionOp::Equals,
                                 right: "fast".into(),
+                                variable: false,
                             }],
                         }),
                         ..NodeConfig::default()
@@ -13617,6 +13710,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
                             left: "input.again".into(),
                             op: ConditionOp::Equals,
                             right: "yes".into(),
+                            variable: false,
                         }],
                     }
                 } else {
@@ -13626,6 +13720,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
                             left: "node.fix.visits".into(),
                             op: ConditionOp::Less,
                             right: "2".into(),
+                            variable: false,
                         }],
                     }
                 }),
@@ -13721,6 +13816,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
                         left: "node.work.visits".into(),
                         op: ConditionOp::Less,
                         right: "2".into(),
+                        variable: false,
                     }],
                 }),
                 max_visits: Some(3),
@@ -13790,6 +13886,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
                         left: "workflow.name".into(),
                         op: ConditionOp::Equals,
                         right: "Always".into(),
+                        variable: false,
                     }],
                 }),
                 max_visits: Some(3),
@@ -13852,6 +13949,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
                         left: "node.work.visits".into(),
                         op: ConditionOp::Less,
                         right: "2".into(),
+                        variable: false,
                     }],
                 }),
                 max_visits: Some(3),
@@ -13929,6 +14027,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
                         left: "workflow.name".into(),
                         op: ConditionOp::Equals,
                         right: "never".into(),
+                        variable: false,
                     }],
                 }),
                 max_visits: Some(3),
@@ -14007,6 +14106,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
                         left: "node.work.visits".into(),
                         op: ConditionOp::Less,
                         right: "2".into(),
+                        variable: false,
                     }],
                 }),
                 max_visits: Some(3),
@@ -14076,6 +14176,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
                         left: "node.work.visits".into(),
                         op: ConditionOp::Less,
                         right: "2".into(),
+                        variable: false,
                     }],
                 }),
                 max_visits: Some(3),
@@ -14148,6 +14249,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
                         left: "node.work.visits".into(),
                         op: ConditionOp::Less,
                         right: "2".into(),
+                        variable: false,
                     }],
                 }),
                 max_visits: Some(3),
@@ -14261,6 +14363,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
                         left: "node.work.visits".into(),
                         op: ConditionOp::Less,
                         right: "2".into(),
+                        variable: false,
                     }],
                 }),
                 max_visits: Some(3),
@@ -14334,6 +14437,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
                         left: format!("node.{step}.output"),
                         op: ConditionOp::Contains,
                         right: needle.into(),
+                        variable: false,
                     }],
                 }),
                 max_visits: Some(max_visits),

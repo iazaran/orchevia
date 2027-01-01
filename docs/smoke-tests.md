@@ -69,7 +69,7 @@ Intel Mac, or under Rosetta).
 **Install and first launch.** Install the release file as the README describes
 (`.deb` via the file, and via the install script on a fresh Debian or Ubuntu system;
 AppImage made executable; DMG dragged to Applications). Orchevia opens the first screen on Home. **Settings → Tools & folders** lists
-Git and the GitHub CLI. **Settings → AI agents** lists the installed AI CLIs.
+Git and the GitHub CLI. **Settings → Your AIs** lists the installed AI CLIs.
 
 **First result.** In a fresh profile, follow
 [See a first result](./getting-started.md#see-a-first-result) once with a signed-in
@@ -94,7 +94,7 @@ the helper changes and choose **Edit request**. Cancel and open a new goal.
 Confirm that prior inputs, folder and branch are absent.
 
 **Template handoff.** Search for a fictional task with no matches. Choose
-**Draft from this search** and check that the goal is editable and generation
+**Build with AI** and check that the goal is editable and generation
 has not started. At 960 × 660, open a template, reach all setup controls with
 the keyboard and check that the action buttons stay visible. Hide the minimap,
 reopen the workflow and show the minimap again.
@@ -124,6 +124,12 @@ Test a saved override, reset, a changed required choice and a watcher PR value.
 a manual and an hourly report, one change, an unchanged run, revoked access,
 and sleep then resume with both missed-run policies. With a test CLI, choose
 one summary per day and confirm another change only produces a local report.
+
+**Build with AI.** In Simple and Advanced, choose it on Home with an empty text. **Help me describe
+it** is open. Take an idea, add and remove a sentence, and check that **When does it start?** follows
+the words until you choose one yourself. Write “every Tuesday at 7:30” and the same in another
+language. Use the draft, choose **Set up the start** and check the filled-in schedule. Nothing may
+start before it is saved. Without an installed AI, the footer leads to the choice of an AI.
 
 **Local generation.** Generate a workflow from a one-line goal with each CLI and the
 repository selected. At 960 × 600, confirm **Proposed steps** starts expanded and
@@ -157,7 +163,7 @@ the run’s **Timing** view.
 
 **New CLI profiles (v0.3.0).** For Muse Code (`muse`), Antigravity (`agy`), Gemini
 CLI (`gemini`), and OpenCode (`opencode`), record the installed version and run
-**Settings → AI agents → Check setup** after signing in. Test an Agent step with a blank model
+**Settings → Your AIs → Check setup** after signing in. Test an Agent step with a blank model
 field and then with a model your CLI lists. For a built-in review loop, choose
 one of these CLIs as the implementer and confirm that the generated workflow uses
 a fresh invocation with the review handoff. The automated canary covers Claude
@@ -241,7 +247,7 @@ cancel from the footer at 960 × 600. Retry and compare attempt timings.
 
 **Dialog layout (v0.7.6).** At 960 × 600 and at desktop width, switch through
 all seven Settings tabs. Scroll each page and check the gap between its heading
-and content. On a scrolled **AI agents** page, edit a profile. The dimmed
+and content. On a scrolled **Your AIs** page, edit a profile. The dimmed
 backdrop should cover the sidebar and header too. Scroll to both ends, then
 keep scrolling over the fields and backdrop. Only the fields should move.
 Tab to the final field and back to **Close**. Clear the name and save. Check
@@ -249,21 +255,21 @@ that the error, **Save AI** and **Cancel** stay in view. Press Escape: the
 app asks before it drops the change. Choose **Leave** and check that focus and
 scroll position return to the original profile.
 
-Open **Generate**, expand **More options**, show the inputs and scroll.
-The title, close button and **Generate** should stay in view. Repeat with a
+Open **Build with AI**, expand **More options**, show the inputs and scroll.
+The title, close button and **Build it** should stay in view. Repeat with a
 schedule, an MCP setup, a template and **Start run**. In a Codex profile,
 choose `gpt-6.3-astra`, save, reopen and check the model. Repeat with a custom
 model name.
 
 **The same job on four AIs.** With Claude Code, Codex, Gemini CLI and a
 preset selected, compare their Planners under **Your setup**. Run setup twice
-and check that each tool still has one Planner. Open **AI agents** and add
+and check that each tool still has one Planner. Open **Your AIs** and add
 the missing profiles for all tools. Check that each of the 11 roles is
 available on all four tools, including text-only presets. In Playbooks select
 a Planner, then check the selection on a new template. Changing the helper
 for one step should leave the default and older workflows unchanged.
 
-**Known models at minimum window width.** Open **Settings → AI agents → Known models**
+**Known models at minimum window width.** Open **Settings → Your AIs → Known models**
 and narrow the window to 960 px. Each **Add** button fits on one line beside its
 input. Tab to a model input, type a model name, then Tab to **Add** and press Enter.
 The name appears as a suggestion for that CLI.

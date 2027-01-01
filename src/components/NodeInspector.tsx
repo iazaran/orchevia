@@ -1036,7 +1036,6 @@ export function NodeInspector(): React.JSX.Element | null {
   const selectNode = useAppStore((s) => s.selectNode);
   const updateActiveWorkflow = useAppStore((s) => s.updateActiveWorkflow);
   const profiles = useAppStore((s) => s.profiles);
-  const setView = useAppStore((s) => s.setView);
   const servers = useAppStore((s) => s.mcpServers);
   const forAll = useAppStore((s) => s.privacy.forAll);
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
@@ -1637,8 +1636,8 @@ export function NodeInspector(): React.JSX.Element | null {
     ai === undefined || ai.workingDirMode === 'node'
       ? null
       : ai.workingDirMode === 'profile'
-        ? `${ai.name} always works in its own folder, ${(ai.workingDir ?? '').trim()}. You can change that under Settings, AI agents.`
-        : `${ai.name} always works in the folder that Orchevia started in. You can change that under Settings, AI agents.`;
+        ? `${ai.name} always works in its own folder, ${(ai.workingDir ?? '').trim()}. You can change that under Settings, Your AIs.`
+        : `${ai.name} always works in the folder that Orchevia started in. You can change that under Settings, Your AIs.`;
 
   const privacy = ownPrivacy(workflow) ?? forAll;
   const conflict = conflictOf(
@@ -1983,7 +1982,7 @@ export function NodeInspector(): React.JSX.Element | null {
               <option value="">
                 {node.config.agentRole
                   ? `Choose one for the role: ${node.config.agentRole}`
-                  : 'Choose an AI agent'}
+                  : 'Choose an AI'}
               </option>
               {node.config.agentProfileId &&
                 !profiles.some((p) => p.id === node.config.agentProfileId) && (
@@ -2013,9 +2012,9 @@ export function NodeInspector(): React.JSX.Element | null {
                       : 'When it runs, the task and the files it reads go to the provider of this AI.'
                   }`;
                 if (node.config.agentProfileId)
-                  return 'This AI agent is no longer there. Choose another one.';
+                  return 'This AI is no longer there. Choose another one.';
                 if (node.config.agentRole)
-                  return `This step needs an AI agent for the role '${node.config.agentRole}'. Choose one.`;
+                  return `This step needs an AI for the role '${node.config.agentRole}'. Choose one.`;
                 return profiles.length === 0
                   ? 'There is no AI yet. Connect one first.'
                   : 'Choose who does this step.';
@@ -2025,7 +2024,7 @@ export function NodeInspector(): React.JSX.Element | null {
               <button
                 type="button"
                 className="btn btn-inline"
-                onClick={() => setView('agents')}
+                onClick={() => useAppStore.getState().setConnectAiOpen(true)}
               >
                 Connect an AI
               </button>
@@ -2267,7 +2266,7 @@ export function NodeInspector(): React.JSX.Element | null {
                     node.label,
                   );
                 }}
-                hint="Empty: the time set for this AI agent."
+                hint="Empty: the time set for this AI."
               />
               <label className="check-row">
                 <input
@@ -2437,9 +2436,9 @@ export function NodeInspector(): React.JSX.Element | null {
                   }}
                 />
                 <span className="field-hint">
-                  Steps with the same name here, the same AI agent and the same folder go
-                  on in one conversation. Leave it empty for a fresh look, for example for
-                  a review.
+                  Steps with the same name here, the same AI and the same folder go on in
+                  one conversation. Leave it empty for a fresh look, for example for a
+                  review.
                 </span>
               </div>
               {node.config.sessionGroup !== undefined && (
@@ -2494,7 +2493,7 @@ export function NodeInspector(): React.JSX.Element | null {
                           (rule) => !profileGrants(profile, rule, appDefault, abilities),
                         )
                       : [];
-                  return `Rules of Claude Code, one per line. When the AI agent may not use one of them, Orchevia asks you before the run.${missing.length > 0 && profile !== undefined ? ` ${profile.name} may not use: ${missing.join(', ')}.` : ''}`;
+                  return `Rules of Claude Code, one per line. When the AI may not use one of them, Orchevia asks you before the run.${missing.length > 0 && profile !== undefined ? ` ${profile.name} may not use: ${missing.join(', ')}.` : ''}`;
                 })()}
               />
               <div className="field">

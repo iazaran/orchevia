@@ -27,6 +27,9 @@ it('says how each everyday template starts', () => {
     .filter((one) => one.start !== undefined)
     .map((one) => [one.id, startText(one.start as TemplateStart)]);
   expect(Object.fromEntries(texts)).toEqual({
+    'answer-messages': 'When a message arrives',
+    'requests-from-messages': 'When a message arrives',
+    'reply-when-closed': 'When a message arrives',
     'morning-news': 'Every weekday at 8:00 AM',
     'mail-replies': 'When a mail arrives',
     'mail-invoices': 'When a mail arrives',

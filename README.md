@@ -4,7 +4,7 @@
 
 # Orchevia
 
-**Describe a task. Review the steps. Run it again whenever you need it.**
+**Describe your work. AI builds the steps. You check them and decide when they run.**
 
 [**Download Orchevia**](#download) · [Try it in your browser](https://orchevia.dev/demo) ·
 [Open Orchevia Web](https://orchevia.dev/app) · [Getting started](./docs/getting-started.md)
@@ -17,9 +17,11 @@
 </div>
 
 Orchevia is a free, open-source **AI workflow builder** for your computer.
-Turn meeting notes into follow-up emails, track changes on a website or review
-pull requests. Connect the AI agents and apps you already use, and choose
-where the workflow should stop for your approval.
+Say in your own words what you do again and again, and **Build with AI** turns it into
+steps that you can check, change and run. You do not need to write code. Turn meeting notes
+into follow-up emails, answer customers on WhatsApp or Telegram, sort your mails each morning or
+review pull requests. Connect the AI agents and apps you already use, and choose where the workflow
+should stop for your approval.
 
 **Start without an Orchevia account.** Orchevia runs workflows locally and
 collects no telemetry. Your AI provider and connected apps may charge for their services.
@@ -47,9 +49,10 @@ Open Orchevia and pick a starting point.
   **Templates**. Orchevia uses sample data and sends nothing.
 - **Get one result.** After [connecting an AI](#connect-your-tools), paste
   meeting notes on Home and ask for a follow-up email. Choose **Do it now**.
-- **Make it repeatable.** On Home, ask for a draft email, a check against your
-  notes and a pause for approval. Choose **Draft a workflow** to
-  [review the steps](#generate-a-workflow-from-a-goal) before you run them.
+  Is the answer almost right? Write below it what should be different.
+- **Let it come back.** Choose **Build with AI** and describe your work, such as
+  "Every morning, sort the new mails and draft the simple answers. Ask me before anything is sent."
+  [Check the steps](#build-with-ai) before you run them.
 
 <details>
 <summary><strong>Try the invoice example without an account or AI</strong></summary>
@@ -78,28 +81,35 @@ a due date. You can inspect the results before connecting any of your own data.
 - **Advanced** starts with the map, shows all step types and expands the technical options.
 
 Switch between Simple and Advanced in the sidebar or under **More** on a phone.
-Both keep **Generate**, **Dry run**, run IDs, budget estimates, reports and every
+Both keep **Build with AI**, **Dry run**, run IDs, budget estimates, reports and every
 Settings tab. Orchevia keeps your draft, permissions and any explicit choice of
 Steps or Map. [Compare the views](./docs/getting-started.md#simple-and-advanced).
 
 ### Connect your tools
 
-Open **Settings → AI agents** to set up Claude Code, Codex, Gemini CLI,
+Open **Settings → Your AIs** to set up Claude Code, Codex, Gemini CLI,
 GitHub Copilot CLI, Cursor CLI, OpenCode, Ollama and 32 more command-line tools.
-You can also use an AI service with a key or run a model locally.
-Orchevia supports English, French, Dutch, German and Spanish.
+You can also use one of [24 hosted AI services](./docs/agents.md) with your own key or run a
+model locally. Orchevia supports English, French, Dutch, German and Spanish.
 
 [Agent setup](./docs/agents.md#supported-clis) · [MCP setups](./docs/integrations.md#connection-recipes) ·
 [App actions](./docs/business-apps.md) · [Import and export](./docs/integrations.md#n8n-import-and-export)
 
 ## What's new
 
-**Version 1.4** adds [workflow reliability reports](./docs/getting-started.md#workflow-reliability)
-and a choice of Simple or Advanced. **1.4.3** adds 14 read-only actions and four examples you can try without an account.
+**Version 1.5** answers your customers and makes it easy to build your own workflow.
 
-- [List open pull requests, project tasks or contacts](./docs/business-apps.md#read-a-list-without-ai) with GitHub, GitLab, ClickUp, Airtable, Brevo or Clockify.
-- [Choose from 24 hosted AI services](./docs/agents.md) including Vercel AI Gateway, DeepInfra, Scaleway, SambaNova and SiliconFlow. You can also connect five more [MCP servers](./docs/integrations.md#connection-recipes).
-- Try a [shift handover](https://orchevia.dev/templates/shift-handover) or [triage a failing build](https://orchevia.dev/templates/triage-log) using made-up notes. Open the template and choose **Test it** after creating the workflow.
+- [Messages from customers](./docs/messages.md) on WhatsApp, Telegram, Slack, Discord and Microsoft Teams
+  start a workflow. Your AI prepares the answer from your own facts, and it goes back into the same
+  conversation after your yes. The page **Conversations** shows who waits for you. This part is new and
+  was tested with stand-ins, not with real accounts.
+- [Build with AI](#build-with-ai) makes the steps from your own words, helps with the words and
+  prepares the start.
+- [Is an answer almost right?](./docs/getting-started.md#do-a-task-once-then-let-it-repeat) Write
+  below it what should be different, such as "shorter" or "in French". The first answer stays.
+- [Read the whole answer](./docs/execution.md#short-results-v060) to a task from Home in **Runs**, without another click.
+- A mail to copy looks like a quote, bold file names show no stars, and web addresses can be clicked.
+- [Checks in this run](./docs/execution.md#what-is-certain-v120) is the new name of **What is certain**. It is one closed line when no check ran.
 
 [Read the changelog](./CHANGELOG.md) · [Report an issue](https://github.com/iazaran/orchevia/issues/new/choose)
 
@@ -144,8 +154,8 @@ and shared reports are encrypted between the computer and browser.
 - **It uses less AI when it can.** Orchevia finds steps that a [fixed
   rule](./docs/execution.md#does-this-step-need-an-ai) does as well, and compares AIs on your own
   examples before you pay for a bigger one.
-- **It says what is certain.** Each run separates what was
-  [observed](./docs/execution.md#what-is-certain-v120) from what an AI only said, and
+- **It shows what really ran.** Each run separates its
+  [tests and checks](./docs/execution.md#what-is-certain-v120) from what an AI only said, and
   [what it brought](./docs/what-if-and-benefit.md) opens every number to the runs behind it.
 - **No AI is a must.** Give an AI a [second one](./docs/agents.md#when-an-ai-does-not-answer) for when
   it does not answer, use [agents from other systems](./docs/agents-elsewhere.md), and let [other AIs
@@ -196,16 +206,16 @@ costs stays apart from the API value that an AI reports.
 <td width="50%" valign="top">
 
 **An AI for each kind of work.** Let one AI write and another one check, each with its own
-model and permissions. **Find an AI to install** shows the others.
+model and permissions. **AIs you can install** shows the others.
 
-<img src="./docs/images/agents.webp" alt="AI agents under Claude Code, Codex, Gemini CLI and AI services, with filters, a check of the setup and a link to plan and usage." />
+<img src="./docs/images/agents.webp" alt="Your AIs under Claude Code, Codex, Gemini CLI and AI services, with filters, a check of the setup and a link to plan and usage." />
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-**Connect your apps.** 25 business apps offer 94 ready actions without AI. 132 guided setups are for
+**Connect your apps.** 31 business apps offer 108 ready actions without AI. 144 guided setups are for
 the apps that your AI may use. Each one says how you sign in.
 
 <img src="./docs/images/mcp-setups.webp" alt="Add an app: business apps such as Odoo and Pennylane, and apps for an AI step such as Google Workspace and Slack, with how you sign in." />
@@ -213,9 +223,9 @@ the apps that your AI may use. Each one says how you sign in.
 </td>
 <td width="50%" valign="top">
 
-**Start from a template.** Search 70 templates for code, content, research, media
+**Start from a template.** Search 73 templates for code, content, research, media
 and data, or for mail, news and invoices that start by themselves. Many bring made-up examples, so
-you can test them first. If nothing matches, **Draft from this search** starts from your words.
+you can test them first. If nothing fits, **Build with AI** starts from your words.
 
 <img src="./docs/images/templates.webp" alt="Templates with shortcuts to A Draft Reply for Every Mail and Morning News Brief, filters, and cards that say what each one asks for." />
 
@@ -243,29 +253,41 @@ include the history of one workflow or recent PRs from a GitHub repository.
 
 The screenshots show the browser build with fictional projects and run data.
 
-## Generate a workflow from a goal
+## Build with AI
 
-<img align="right" width="380" src="./docs/images/generate-dialog.webp" alt="A draft of a workflow with one AI that writes an email in French, another one that checks dates and promises, and an approval." />
+<img align="right" width="380" src="./docs/images/build-with-ai.webp" alt="The window Build with AI: a description in everyday words, the start “Every Monday at 9:00” that was read from it, and ideas and sentences that help." />
 
-Type a goal on Home and choose **Draft a workflow**, or open **Workflows → Generate**.
-Choose **Who drafts it**. If you select a project folder, Orchevia asks the AI
-to inspect it without making changes. The AI still runs with its profile's permissions.
+This is the heart of Orchevia, and it is made for everybody. When no template fits, describe
+your work like you would explain it to a colleague. The AI that you already use builds the steps.
+You find the button in amber and pink on **Home**, **Workflows** and **Templates**.
 
-You can ask for the email workflow shown here or describe a task in your own words.
+> Every morning, sort the new mails by what they need and draft the simple answers.
+> Ask me before anything is sent.
+
+- **You do not know what to write?** Ideas for your kind of work and ready sentences help.
+- **It starts when you want.** Orchevia reads “every Monday at 9” or “when an invoice arrives”
+  from your words. After the draft, you check the filled-in start and save it.
+- **Nothing runs unseen.** You see each step, what it can touch and where it asks you.
+
+It is as useful for work with code:
 
 > Find the open pull requests that need my review. If there are none, stop.
 > Use GitHub to get the changes and checks. Ask my AI to review the code.
 > Show me the findings and wait for my approval before posting anything.
 
-The generator looks for matching actions in your connected apps, MCP tools
+Orchevia looks for matching actions in your connected apps, MCP tools
 and local commands. For example, GitHub can list changed files and report
 build results, leaving the code review to your AI. The preview shows which
 steps use AI each time you run the workflow.
 
-1. Check the proposed tools, inputs and commands.
-2. Review what happens when a step fails and where approval is required.
+<img align="right" width="380" src="./docs/images/generate-dialog.webp" alt="A draft of a workflow with one AI that writes an email in French, another one that checks dates and promises, and an approval." />
+
+1. Choose **Who drafts it**. If you select a project folder, Orchevia asks the AI
+   to inspect it without making changes. The AI still runs with its profile's permissions.
+2. Check the proposed tools, inputs and commands.
+3. Review what happens when a step fails and where approval is required.
    If the draft has a blocking problem, choose **Ask the AI to fix it**.
-3. Choose **Use this draft** to edit it. If the draft needs new AI profiles,
+4. Choose **Use this draft** to edit it. If the draft needs new AI profiles,
    the button offers to add them first. Accepting a draft does not run it.
 
 In **Dry run**, you supply sample results and the steps do no real work.
@@ -277,11 +299,24 @@ messages and changes.
 
 <br clear="all" />
 
+## Answer your customers
+
+<img src="./docs/images/conversations.webp" alt="The page Conversations: three guests wrote on Telegram and WhatsApp. One asks about a payment and waits for a person." width="100%" />
+
+Customers write on **WhatsApp, Telegram, Slack, Discord or Microsoft Teams**, and their message
+starts a workflow on your computer. Your AI prepares the answer from your own facts. It goes out
+after your yes, or clear ones go alone. Complaints, refunds and what your facts do not say are
+handed over to you.
+
+Telegram, Slack and Discord cost nothing extra. WhatsApp and Teams need a few more steps, and Meta
+or Twilio can charge for messages. [See what each service needs](./docs/messages.md).
+
 ## What you can build
 
 | Your work                 | For example                                                                         | It needs                                    |
 | ------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------- |
 | Mails that come in        | Draft a reply for each one, checked against your prices and opening hours           | A mailbox, an AI                            |
+| Messages from customers   | Answer on WhatsApp, Telegram, Slack, Discord or Teams, with your yes or by itself   | A connection, an AI                         |
 | Invoices                  | Read each one, add it to your table once, and show you what is not clear            | A folder. E-invoices need no AI             |
 | Who arrives tomorrow      | Make the list from your bookings each evening                                       | A table, no AI                              |
 | Unpaid invoices           | Prepare friendly reminders in your words                                            | Your list of invoices, or your business app |
@@ -294,8 +329,8 @@ messages and changes.
 | A pull request            | Independent reviews → Summary → You approve the exact comment                       | `gh`, one or more AIs                       |
 | A failed check            | Wait for the checks → on failure, fix and push again, at most as often as you allow | `gh`, a pushed branch                       |
 
-Workflows [start by themselves](./docs/scheduling.md) at a time you choose, on a new mail, post or file,
-on a changed page, or when something happens on GitHub. They wait for you where you want to
+Workflows [start by themselves](./docs/scheduling.md) at a time you choose, on a new message, mail, post
+or file, on a changed page, or when something happens on GitHub. They wait for you where you want to
 decide, on the computer or on [your phone](#take-your-work-with-you).
 
 ### The steps
@@ -305,6 +340,7 @@ decide, on the computer or on [your phone](#take-your-work-with-you).
 | Let an AI write, read, plan, review or change code | AI step                                                                   |
 | Read a page, a feed or an online service           | [Web page or service](./docs/steps-without-ai.md#web-page-or-service)     |
 | Look something up or prepare it in a business app  | [Business app](./docs/business-apps.md)                                   |
+| Answer a customer in a chat, or take over yourself | [Conversations](./docs/messages.md)                                       |
 | Sort, filter, compare or add up a list             | [Work on a list](./docs/steps-without-ai.md#work-on-a-list)               |
 | Take names, dates and amounts out of a text        | [Pick values](./docs/steps-without-ai.md#pick-values-out-of-a-text)       |
 | Keep each record once in a table                   | [Read or save a file](./docs/steps-without-ai.md#keep-records-in-a-table) |
@@ -319,7 +355,10 @@ or a passed test never merges or sends anything unless you add that step.
 
 ### And also
 
-- **132 ready-made MCP setups** for the apps your AI may use, such as Google Workspace, Microsoft 365,
+- **Two-way messages.** A message on Telegram, Slack, Discord, WhatsApp or Teams starts a workflow, and the
+  answer goes back into the same conversation. The page **Conversations** keeps the history and hands a
+  conversation over to you. [How to begin](./docs/messages.md)
+- **144 ready-made MCP setups** for the apps your AI may use, such as Google Workspace, Microsoft 365,
   Slack, Notion, Jira, GitHub, Canva and Airtable, thousands more from the public registry, and any
   [online service that describes itself](./docs/steps-without-ai.md#find-a-service-by-name).
 - **Questions and feedback.** An AI step can [ask you first](./docs/execution.md#questions-from-an-ai-step-v053),

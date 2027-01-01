@@ -5,6 +5,11 @@
  */
 import { expect, it } from 'vitest';
 import code from '../test/n8n/code.json';
+import last from '../test/n8n/edit-fields-last.json';
+import lastOther from '../test/n8n/edit-fields-last-other-run.json';
+import lastRun from '../test/n8n/edit-fields-last-run.json';
+import limited from '../test/n8n/edit-fields-limit.json';
+import limitedRun from '../test/n8n/edit-fields-limit-run.json';
 import execution from '../test/n8n/execution.json';
 import mail from '../test/n8n/mail-ai-draft.json';
 import merge from '../test/n8n/merge-batches.json';
@@ -42,23 +47,26 @@ function imported(
 it('gives the engine what it can read', async () => {
   const files = { code, mail, merge, odds, pinned, schedule, sub, webhook };
   const imports = Object.entries(files).map(([id, file]) => imported(id, file));
-  const news = imported('pinned', pinned);
-  const [sample] = readSamples(
-    JSON.stringify(execution),
-    news.report,
-    news.workflow,
-    NOW,
-  ).samples;
-  const compare = {
-    workflow: {
-      ...news.workflow,
-      nodes: news.workflow.nodes.map((node) =>
-        missingIn(node) === undefined ? node : finished(node),
-      ),
-    },
-    example: sample && asExample(sample, 'pinned'),
+  const beside = (id: string, file: unknown, run: unknown): unknown => {
+    const { workflow, report } = imported(id, file);
+    const [sample] = readSamples(JSON.stringify(run), report, workflow, NOW).samples;
+    return {
+      workflow: {
+        ...workflow,
+        nodes: workflow.nodes.map((node) =>
+          missingIn(node) === undefined ? node : finished(node),
+        ),
+      },
+      example: sample && asExample(sample, id),
+    };
   };
-  await expect(`${JSON.stringify({ imports, compare }, null, 1)}\n`).toMatchFileSnapshot(
-    '../test/n8n/imported.snap',
-  );
+  const compare = beside('pinned', pinned, execution);
+  const fields = [
+    beside('last', last, lastRun),
+    beside('last', last, lastOther),
+    beside('limited', limited, limitedRun),
+  ];
+  await expect(
+    `${JSON.stringify({ imports, compare, fields }, null, 1)}\n`,
+  ).toMatchFileSnapshot('../test/n8n/imported.snap');
 });

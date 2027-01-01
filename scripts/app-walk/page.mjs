@@ -20,6 +20,8 @@ function look() {
       .slice(i + 1)
       .filter(({ el: other, box: next }) => {
         if (el.contains(other) || other.contains(el)) return false;
+        // A message floats over the page, so its buttons can lie on a card below it.
+        if (el.closest('.notice-stack') !== other.closest('.notice-stack')) return false;
         const across = Math.max(next.left - box.right, box.left - next.right);
         const down = Math.max(next.top - box.bottom, box.top - next.bottom);
         return Math.max(across, down) < 2 && Math.min(across, down) < 0;

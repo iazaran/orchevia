@@ -12,8 +12,11 @@ import {
   connectionNameProblem,
   connectionProblem,
   findConnection,
+  hasMessages,
   isMicrosoftApp,
+  isOwnApp,
   knownAction,
+  MESSAGE_APPS,
   MICROSOFT,
   type AppAction,
   type AppCompany,
@@ -27,6 +30,7 @@ import {
   type TriedAppAction,
 } from './business-apps';
 import type { ExactField, PlannedAction } from './exact';
+import type { MockChats } from './mock-chats';
 import type { OutlookAccount } from './outlook';
 import type { NodeConfig } from './workflow';
 
@@ -43,6 +47,15 @@ const SECOND: Record<string, string> = {
   company: 'Paper and Co',
   email: 'hello@example.org',
   city: 'Lille',
+};
+
+/** A part of Orchevia is always there. */
+const OWN: AppConnection = {
+  app: 'conversations',
+  name: '',
+  settings: {},
+  personal: false,
+  allowed: [],
 };
 
 type Vars = Record<string, string>;
@@ -251,6 +264,9 @@ interface Prepared extends SavedAppConnection {
   hosts: string[];
 }
 
+const accountOf = (name: string): string =>
+  name === '' ? 'an example, so nothing is sent' : `the connection “${name}”`;
+
 export class MockBusiness {
   private waiting: { made: Prepared; done: (by: boolean) => void } | null = null;
   private ended: Promise<boolean> | null = null;
@@ -260,6 +276,8 @@ export class MockBusiness {
     private readonly mailboxes: () => OutlookAccount[],
     /** How long the made-up person takes in their browser. */
     private readonly takes = 700,
+    /** The conversations of the services with messages. */
+    private readonly chats?: MockChats,
   ) {}
 
   private kept(): AppConnection[] {
@@ -378,6 +396,8 @@ export class MockBusiness {
   private accept({ key, hosts, connection, companies }: Prepared): SavedAppConnection {
     this.store.saveKey(connection.keyName ?? '', key, hosts);
     this.put(connection);
+    if (MESSAGE_APPS.some(({ id }) => id === connection.app))
+      this.chats?.connected(connection.app, connection.name);
     return { connection, companies };
   }
 
@@ -404,6 +424,7 @@ export class MockBusiness {
   remove(appId: string, name: string): void {
     const gone = this.one(appId, name);
     this.store.removeKey(gone.keyName ?? '');
+    this.chats?.forget(gone.app, gone.name);
     this.keep(
       this.kept().filter((one) => one.app !== gone.app || one.name !== gone.name),
     );
@@ -451,7 +472,9 @@ export class MockBusiness {
       throw new Error(
         'This changes something, so it is not tried from here. Use Rehearse instead: it shows what would happen.',
       );
-    const { rows, deed } = this.read(action, vars);
+    const read = this.read(action, vars);
+    const { deed } = read;
+    const rows = this.talked(read, '') ?? read.rows;
     return {
       output: outputOf(deed, rows),
       count: rows.length,
@@ -469,14 +492,18 @@ export class MockBusiness {
     deed: AppDeed;
     connection: AppConnection;
     rows: Row[];
+    /** What goes into each field, by its name. */
+    texts: Record<string, string>;
+    most: number;
     fields: ExactField[];
   } {
     const known = knownAction(action);
     if (known === null) throw new Error('Choose an app and what to do in it.');
     const { app, deed } = known;
     const all = this.list();
-    const problem = connectionProblem(app, action.account, all);
-    const connection = findConnection(all, app, action.account);
+    const own = isOwnApp(app);
+    const problem = own ? null : connectionProblem(app, action.account, all);
+    const connection = own ? OWN : findConnection(all, app, action.account);
     if (problem !== null || connection === undefined) throw new Error(problem ?? '');
     const given = readAppFields(deed, renderAppFields(deed, action.fields, vars));
     const texts = Object.fromEntries(
@@ -491,12 +518,28 @@ export class MockBusiness {
       app,
       deed,
       connection,
-      rows: records(deed, texts).slice(0, given.most),
+      rows:
+        this.chats !== undefined && (own || hasMessages(app))
+          ? []
+          : records(deed, texts).slice(0, given.most),
+      texts,
+      most: given.most,
       fields: given.shown.map((one) => ({
         name: one.label,
         value: approved?.find(({ name }) => name === one.label)?.value ?? one.text,
       })),
     };
+  }
+
+  /** What a step with messages gives. Undefined: it is another app. */
+  private talked(
+    { app, deed, connection, texts, most }: ReturnType<MockBusiness['read']>,
+    runId: string,
+  ): Row[] | undefined {
+    if (this.chats === undefined || !(isOwnApp(app) || hasMessages(app)))
+      return undefined;
+    const rows = this.chats.act(app, deed, connection.name, texts, runId);
+    return deed.list === undefined ? rows : rows.slice(0, most);
   }
 
   /** What an exact approval shows (`plan` in `business_step.rs`). */
@@ -509,8 +552,43 @@ export class MockBusiness {
   > {
     const action = config.appAction;
     if (action === undefined) throw new Error('Choose an app and what to do in it.');
-    const { app, deed, connection, fields } = this.read(action, vars);
+    const read = this.read(action, vars);
+    const { app, deed, connection } = read;
     const limits = [deed.careful, deed.note].filter((text) => text !== undefined);
+    if (this.chats !== undefined && (isOwnApp(app) || hasMessages(app))) {
+      const goes = this.chats.goes(app, deed, connection.name, read.texts);
+      // The number of the conversation says nothing to a person, and the words
+      // about the AI stand in the message.
+      const hidden = isOwnApp(app)
+        ? deed.fields
+            .filter(({ name }) => name === 'conversation' || name === 'notice')
+            .map(({ label }) => label)
+        : [];
+      const label = deed.fields.find(({ name }) => name === 'text')?.label;
+      const fields = read.fields
+        .filter(({ name }) => !hidden.includes(name))
+        .map((one) =>
+          one.name === label && deed.id === 'answer'
+            ? {
+                ...one,
+                value:
+                  this.chats?.wording(goes.id, one.value, read.texts.notice ?? '') ??
+                  one.value,
+              }
+            : one,
+        );
+      return {
+        does: goes.does,
+        target: goes.name === '' ? goes.service : `${goes.service}, ${goes.name}`,
+        place: [app.id, deed.id, connection.name, goes.id || goes.name, ''].join('|'),
+        account: accountOf(goes.account),
+        content: '',
+        fields,
+        editable: fields.length > 0,
+        ...(limits.length > 0 && { limits }),
+      };
+    }
+    const { fields } = read;
     return {
       does: appActionTitle(action),
       target: targetOf(app, connection),
@@ -526,8 +604,41 @@ export class MockBusiness {
   }
 
   /** What a step gives and changes. */
-  run(action: AppAction, vars: Vars, approved?: readonly ExactField[]): AppWork {
-    const { app, deed, connection, rows, fields } = this.read(action, vars, approved);
+  run(
+    action: AppAction,
+    vars: Vars,
+    approved?: readonly ExactField[],
+    runId = '',
+  ): AppWork {
+    const read = this.read(action, vars, approved);
+    const { app, deed, connection, fields } = read;
+    if (this.chats !== undefined && (isOwnApp(app) || hasMessages(app))) {
+      const goes =
+        deed.reads === true
+          ? null
+          : this.chats.goes(app, deed, connection.name, read.texts);
+      if (deed.id === 'answer' && approved === undefined && goes !== null)
+        read.texts.text = this.chats.wording(
+          goes.id,
+          read.texts.text ?? '',
+          read.texts.notice ?? '',
+        );
+      const rows = this.talked(read, runId) ?? [];
+      return {
+        output: outputOf(deed, rows),
+        about: appAbout(action, namedValues(action, deed, rows)),
+        line:
+          goes === null || deed.id === 'hand-over'
+            ? null
+            : {
+                target: `${goes.service}, ${goes.name}`,
+                account: accountOf(goes.account),
+                content: read.texts.text ?? read.texts.template ?? '',
+                externalId: textOf(rows[0]?.id),
+              },
+      };
+    }
+    const { rows } = read;
     if (deed.file !== undefined)
       throw new Error('The preview cannot save files of an app on this computer.');
     const changes = deed.reads !== true;

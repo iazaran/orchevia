@@ -30,9 +30,9 @@ export function DraftAiShare({ draft }: { draft: Workflow }): React.JSX.Element 
         {open.length > 0 &&
           `What ${stepNames(open)} does depends on the workflow that you choose for it. `}
         {outside.length === 1 &&
-          `Without an AI, ${stepNames(outside)} sends or fetches something outside this computer. `}
+          `${stepNames(outside)} uses no AI. It sends or fetches something outside this computer. `}
         {outside.length > 1 &&
-          `Without an AI, ${stepNames(outside)} send or fetch something outside this computer. `}
+          `${stepNames(outside)} use no AI. They send or fetch something outside this computer. `}
         {unclear.length > 0 &&
           `Orchevia cannot see whether an AI is asked in ${stepNames(unclear)}. `}
         {perhaps.length > 0 &&

@@ -230,6 +230,8 @@ function configShape(value: unknown, raw = false): void {
       clause.op = Object.hasOwn(aliases, op) ? aliases[op] : op;
       // `verdictIs` is saved as a strict `equals` (see `ClauseOp`).
       boolField(clause, 'strict');
+      boolField(clause, 'variable');
+      if (clause.variable !== true) delete clause.variable;
       if (['verdictIs', 'verdict_is', 'verdict'].includes(op)) {
         clause.op = 'equals';
         clause.strict = true;
@@ -471,7 +473,7 @@ export function remapConfigReferences(
   }
   if (condition !== undefined) {
     mapped.condition = structuredClone(condition);
-    // Runtime conditions resolve only the left side; right operands are literals.
+    // The right side names an input or the start of the run, never a step.
     for (const clause of mapped.condition.clauses) {
       if (clause.left.startsWith('node.')) clause.left = reference(clause.left, map);
     }
@@ -527,7 +529,7 @@ export function encodeDocument(
         : profiles.find((p) => p.id === agentProfileId);
     if (agentProfileId !== undefined && profile === undefined)
       throw new Error(
-        `The AI '${agentProfileId}' is not there. Add it in Settings → AI agents, or use Advanced JSON.`,
+        `The AI '${agentProfileId}' is not there. Add it in Settings → Your AIs, or use Advanced JSON.`,
       );
     const role = agentRole ?? profile?.role;
     return {
@@ -688,7 +690,7 @@ function readDocument(
     if (named !== null) config.agentProfileId = named;
     else if (role === undefined && n.profileName !== undefined)
       throw new Error(
-        `No AI helper named '${n.profileName}', and the step has no role. Add the helper in Settings → AI agents, or give the step a "role".`,
+        `No AI helper named '${n.profileName}', and the step has no role. Add the helper in Settings → Your AIs, or give the step a "role".`,
       );
     else if (role !== undefined) {
       // Every well-known role, as Rust `is_known_role` accepts.

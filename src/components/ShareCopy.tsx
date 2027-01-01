@@ -162,13 +162,13 @@ export function ShareCopy({
   );
   return (
     <Modal
-      label="Prepare a copy to share"
+      label="Share these checks"
       className="share-copy"
       maxWidth={860}
       onClose={close}
       closeDisabled={busy}
     >
-      <h2 className="modal-title">Prepare a copy to share</h2>
+      <h2 className="modal-title">Share these checks</h2>
       <div className="modal-body">
         <p>
           This is a new text. The original stays as it is, and nothing is sent anywhere.

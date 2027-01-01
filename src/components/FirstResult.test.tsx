@@ -1,7 +1,7 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { PERMISSION_DEFAULT_SETTING } from '../lib/agents';
+import { createDefaultProfile, PERMISSION_DEFAULT_SETTING } from '../lib/agents';
 import { __setMockBackendForTests } from '../lib/backend';
 import { setUiMode, uiMode } from '../lib/ui-mode';
 import { setLanguage } from '../lib/language';
@@ -66,13 +66,16 @@ const plan = (): HTMLElement => screen.getByRole('region', { name: 'What will ru
 const names = async (backend: Mock): Promise<string[]> =>
   (await backend.listWorkflows()).map((w) => w.name);
 
-it('keeps the chosen view for every role and offers a no-AI result first', async () => {
+it('asks for the work alone, keeps the chosen view and offers a no-AI result', async () => {
   const backend = setup();
   setUiMode('simple');
   const user = userEvent.setup();
   render(<FirstResult />);
-  const simple = await screen.findByRole('radio', { name: 'Simple' });
-  expect(simple).toBeChecked();
+  // The view is no question here. It is chosen in the sidebar.
+  expect(
+    await screen.findByRole('button', { name: 'Hotel or guest house' }),
+  ).toBeVisible();
+  expect(screen.queryByRole('radio', { name: 'Simple' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'CTO or tech lead' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Developer' }));
   await user.click(screen.getByRole('button', { name: 'Try an example' }));
@@ -224,7 +227,10 @@ it('reports what changed in a Git project without AI', async () => {
 
   // The other next step opens the box for the person's own words.
   await user.click(screen.getByRole('button', { name: 'Describe your own work' }));
-  expect(useAppStore.getState().pendingIntent).toEqual({ kind: 'generate', goal: '' });
+  expect(useAppStore.getState().pendingIntent).toMatchObject({
+    kind: 'generate',
+    goal: '',
+  });
   expect(useAppStore.getState().firstResultOpen).toBe(false);
 }, 12_000);
 
@@ -341,8 +347,12 @@ it('asks for the work first and does a real task from it', async () => {
   render(<FirstResult />);
   const user = userEvent.setup();
   const next = await screen.findByRole('button', { name: 'Show me what it can do' });
-  expect(next).toBeDisabled();
+  // Without an answer it says what is missing, and goes there.
+  await user.click(next);
+  expect(screen.getByRole('alert')).toHaveTextContent('Choose at least one kind of work');
+  expect(screen.getByRole('button', { name: 'Office or administration' })).toHaveFocus();
   await user.click(screen.getByRole('button', { name: 'Salon, shop or restaurant' }));
+  expect(screen.queryByRole('alert')).toBeNull();
   expect(await backend.getSetting(PERSONAL_SETTING)).toBeNull();
   await user.click(next);
   expect(
@@ -400,16 +410,23 @@ it('keeps what the person wrote while they connect an AI', async () => {
     PERSONAL_SETTING,
     serializePersonalProfile({ ...EMPTY_PROFILE, roles: ['localBusiness'] }),
   );
-  const { unmount } = render(<FirstResult />);
+  render(<FirstResult />);
   const user = userEvent.setup();
   const name = 'What the AI should do';
   await user.clear(await screen.findByRole('textbox', { name }));
   await user.type(screen.getByRole('textbox', { name }), 'Answer my own guest');
   await user.click(screen.getByRole('button', { name: 'Connect an AI' }));
+  expect(useAppStore.getState()).toMatchObject({
+    connectAiOpen: true,
+    firstResultOpen: true,
+  });
+  expect(screen.getByRole('textbox', { name })).toHaveValue('Answer my own guest');
+
+  // One that could change something does the task on Home, where its limits are shown.
+  act(() => useAppStore.setState({ profiles: [createDefaultProfile('direct')] }));
+  await user.click(screen.getByRole('button', { name: 'Go on at Home' }));
   await waitFor(() => expect(useAppStore.getState().firstResultOpen).toBe(false));
-  unmount();
-  render(<FirstResult />);
-  expect(await screen.findByRole('textbox', { name })).toHaveValue('Answer my own guest');
+  expect(useAppStore.getState().homeTask).toBe('Answer my own guest');
 });
 
 it('begins with a text in the language of the person', async () => {
@@ -463,11 +480,9 @@ it('offers a way to an AI, and what works without one', async () => {
   ).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Do it now' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Connect an AI' }));
-  await waitFor(() =>
-    expect(useAppStore.getState()).toMatchObject({
-      firstResultOpen: false,
-      wizardOpen: true,
-      wizardFrom: 2,
-    }),
-  );
+  expect(useAppStore.getState()).toMatchObject({
+    connectAiOpen: true,
+    firstResultOpen: true,
+    wizardOpen: false,
+  });
 });

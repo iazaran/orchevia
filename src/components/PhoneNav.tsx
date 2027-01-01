@@ -22,6 +22,16 @@ const BAR: Place[] = [
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },
 ];
 
+/** Who talks with customers answers them from the phone, and builds at a desk. */
+const CONVERSATIONS: Place = {
+  id: 'conversations',
+  label: 'Conversations',
+  icon: 'chat',
+};
+const TALKING: Place[] = BAR.map((item) =>
+  item.id === 'workflows' ? CONVERSATIONS : item,
+);
+
 const MORE: Place[] = [
   {
     id: 'templates',
@@ -42,12 +52,6 @@ const MORE: Place[] = [
     hint: 'They prepare the work that comes back',
   },
   {
-    id: 'sent',
-    label: 'Sent and changed',
-    icon: 'transfer',
-    hint: 'What your workflows did outside',
-  },
-  {
     id: 'settings',
     label: 'Settings',
     icon: 'settings',
@@ -61,53 +65,87 @@ export function PhoneNav({
   onView,
   onSearch,
   running,
-  unread,
+  inbox,
+  talks = false,
+  waiting = 0,
 }: {
   view: View;
   onView: (view: View) => void;
   onSearch: () => void;
   /** How many runs are running. */
   running: number;
-  unread: number;
+  /** How many things in the Inbox are new or wait for this person. */
+  inbox: number;
+  /** Whether customers write to this person through Orchevia. */
+  talks?: boolean;
+  /** How many of them wait for an answer. */
+  waiting?: number;
 }): React.JSX.Element {
   const [more, setMore] = useState(false);
   const setHelpOpen = useAppStore((s) => s.setHelpOpen);
-  const inBar = view === 'records' ? 'inbox' : view === 'advisor' ? 'home' : view;
+  const inBar =
+    view === 'records'
+      ? 'inbox'
+      : view === 'sent'
+        ? 'runs'
+        : view === 'advisor'
+          ? 'home'
+          : view;
+  const bar = talks ? TALKING : BAR;
+  const others = talks
+    ? [
+        {
+          id: 'workflows',
+          label: 'Workflows',
+          icon: 'workflows',
+          hint: 'What your AIs do, step by step',
+        } satisfies Place,
+        ...MORE,
+      ]
+    : MORE;
   const close = (): void => setMore(false);
   const go = (next: View): void => {
     close();
     onView(next);
   };
   const count = (id: View): [number, string] =>
-    id === 'runs' ? [running, 'running'] : id === 'inbox' ? [unread, 'unread'] : [0, ''];
+    id === 'runs'
+      ? [running, 'running']
+      : id === 'inbox'
+        ? [inbox, 'to look at']
+        : id === 'conversations'
+          ? [waiting, 'waiting for you']
+          : [0, ''];
   return (
     <>
       <nav className="phone-nav" aria-label="Primary">
-        {BAR.filter((item) => viewAllowed(item.id)).map((item) => {
-          const [number, what] = count(item.id);
-          return (
-            <button
-              key={item.id}
-              type="button"
-              aria-label={
-                number > 0 ? `${item.label}, ${String(number)} ${what}` : item.label
-              }
-              aria-current={inBar === item.id ? 'page' : undefined}
-              onClick={() => go(item.id)}
-            >
-              <span className="phone-nav-icon" aria-hidden="true">
-                <Icon name={item.icon} size={22} />
-                {number > 0 && <span className="phone-nav-count">{number}</span>}
-              </span>
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
+        {bar
+          .filter((item) => viewAllowed(item.id))
+          .map((item) => {
+            const [number, what] = count(item.id);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-label={
+                  number > 0 ? `${item.label}, ${String(number)} ${what}` : item.label
+                }
+                aria-current={inBar === item.id ? 'page' : undefined}
+                onClick={() => go(item.id)}
+              >
+                <span className="phone-nav-icon" aria-hidden="true">
+                  <Icon name={item.icon} size={22} />
+                  {number > 0 && <span className="phone-nav-count">{number}</span>}
+                </span>
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
         <button
           type="button"
           aria-haspopup="dialog"
           aria-expanded={more}
-          aria-current={BAR.some(({ id }) => id === inBar) ? undefined : 'page'}
+          aria-current={bar.some(({ id }) => id === inBar) ? undefined : 'page'}
           onClick={() => setMore(true)}
         >
           <span className="phone-nav-icon" aria-hidden="true">
@@ -135,25 +173,27 @@ export function PhoneNav({
                 <span>A page, a workflow or something to do</span>
               </span>
             </button>
-            {MORE.filter((item) => viewAllowed(item.id)).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="phone-place"
-                aria-current={
-                  view === item.id || (item.id === 'settings' && isSettingsView(view))
-                    ? 'page'
-                    : undefined
-                }
-                onClick={() => go(item.id)}
-              >
-                <Icon name={item.icon} size={20} />
-                <span>
-                  <strong>{item.label}</strong>
-                  <span>{item.hint}</span>
-                </span>
-              </button>
-            ))}
+            {others
+              .filter((item) => viewAllowed(item.id))
+              .map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="phone-place"
+                  aria-current={
+                    view === item.id || (item.id === 'settings' && isSettingsView(view))
+                      ? 'page'
+                      : undefined
+                  }
+                  onClick={() => go(item.id)}
+                >
+                  <Icon name={item.icon} size={20} />
+                  <span>
+                    <strong>{item.label}</strong>
+                    <span>{item.hint}</span>
+                  </span>
+                </button>
+              ))}
             <button
               type="button"
               className="phone-place"

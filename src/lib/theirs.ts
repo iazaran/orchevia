@@ -17,10 +17,12 @@ import { canBe, canBeIn, placesOf, type KnownRun } from './one-place';
 import { OUTSIDE_INPUTS, variablesIn } from './outside';
 import type { NodeKind, Workflow, WorkflowNode } from './workflow';
 
-/** What a new mail puts into a run, and a question that is just called "mail".
- * Mirrors `is_mail_input`. */
+/** What a new mail or a message in a chat puts into a run, and a question that is
+ * just called "mail". Mirrors `is_mail_input`. */
 export const isMailInput = (name: string): boolean =>
-  name === 'mail' || (name.startsWith('mail') && OUTSIDE_INPUTS[name] !== undefined);
+  name === 'mail' ||
+  ((name.startsWith('mail') || name.startsWith('chat')) &&
+    OUTSIDE_INPUTS[name] !== undefined);
 
 /** What Orchevia itself says about a step: numbers and fixed words. Mirrors
  * `FIXED_PARTS`. */

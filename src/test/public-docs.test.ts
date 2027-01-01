@@ -6,7 +6,7 @@ import { decodeDocument } from '../lib/workflow-document';
 import { validateWorkflowLocal } from '../lib/workflow';
 import { BUILTIN_ADAPTERS, CUSTOM_CLI_PRESETS } from '../lib/agents';
 import { AI_SERVICES } from '../lib/ai-services';
-import { BUSINESS_APPS } from '../lib/business-apps';
+import { BUSINESS_APPS, isOwnApp } from '../lib/business-apps';
 import { MCP_PRESETS } from '../lib/integrations';
 import { builtinTemplates } from '../lib/templates';
 
@@ -43,12 +43,12 @@ describe('public documentation', () => {
     const hosted = AI_SERVICES.filter(
       (s) => s.local !== true && s.address !== '' && s.agent === undefined,
     );
-    const actions = BUSINESS_APPS.flatMap((app) =>
-      app.actions.filter((deed) => !deed.hidden),
-    );
+    // The conversations are no app to connect.
+    const apps = BUSINESS_APPS.filter((app) => !isOwnApp(app));
+    const actions = apps.flatMap((app) => app.actions.filter((deed) => !deed.hidden));
     expect(readme).toContain(`${String(hosted.length)} hosted AI services`);
     expect(readme).toContain(
-      `${String(BUSINESS_APPS.length)} business apps offer ${String(actions.length)} ready actions`,
+      `${String(apps.length)} business apps offer ${String(actions.length)} ready actions`,
     );
     expect(readme).toContain(`and ${String(clis - 7)} more`);
     expect(readme).toContain(`${String(MCP_PRESETS.length)} ready-made MCP setups`);
@@ -165,14 +165,18 @@ describe('public documentation', () => {
       const [path, section] = target.split('#');
       const text = readFileSync(resolve(dirname(file), path ?? ''), 'utf8');
       if (!section) return;
-      // Public guide links use unique headings with simple punctuation.
-      const headings = Array.from(text.matchAll(/^#+ (.+)$/gm), ([, title]) =>
-        title
-          ?.trim()
-          .toLowerCase()
-          .replace(/[^\w -]/g, '')
-          .replaceAll(' ', '-'),
-      );
+      // Public guide links use unique headings with simple punctuation. A heading
+      // with a new name keeps its old address, so that links from elsewhere work.
+      const headings = [
+        ...Array.from(text.matchAll(/^#+ (.+)$/gm), ([, title]) =>
+          title
+            ?.trim()
+            .toLowerCase()
+            .replace(/[^\w -]/g, '')
+            .replaceAll(' ', '-'),
+        ),
+        ...Array.from(text.matchAll(/^<a id="([\w-]+)"><\/a>$/gm), ([, id]) => id),
+      ];
       expect(headings, `${file} links to ${target}`).toContain(section);
     };
     for (const file of [

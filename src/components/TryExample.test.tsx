@@ -69,6 +69,21 @@ it('shows a real result of made-up invoices, and leaves nothing behind', async (
   }).toEqual(before);
 });
 
+it('writes the amounts as the person does, in the list and in the reminders', async () => {
+  try {
+    await setLanguage('de');
+    render(<TryExampleOffer />);
+    await user.click(screen.getByRole('button'));
+    const window = await screen.findByRole('dialog');
+    await within(window).findAllByRole('row');
+    expect(window).toHaveTextContent(/INV-204Ada Lind.*1\.250,50 EUR/);
+    expect(window.querySelector('pre')).toHaveTextContent('INV-204: 1.250,50 EUR');
+    expect(window).not.toHaveTextContent('1250.50');
+  } finally {
+    await setLanguage('en');
+  }
+});
+
 it('uses translated template defaults for the made-up reminders only', async () => {
   try {
     await setLanguage('fr');
@@ -98,7 +113,7 @@ it('keeps amounts and due dates readable on a phone without a wide table', async
   expect(entries).toHaveLength(5);
   expect(entries[0]).toHaveTextContent('Ada Lind');
   expect(entries[0]).toHaveTextContent('INV-204');
-  expect(entries[0]).toHaveTextContent('Amount1250.50');
+  expect(entries[0]).toHaveTextContent('Amount1,250.50 EUR');
   expect(entries[1]).toHaveTextContent('Paid');
   expect(invoices).toHaveTextContent('Not given');
   await expectNoAxeViolations(dialog);

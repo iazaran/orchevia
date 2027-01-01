@@ -239,7 +239,7 @@ describe('mailboxes in the settings', () => {
 
 describe('an automation with an Outlook mailbox', () => {
   const dialog = (): ReturnType<typeof within<typeof queries>> =>
-    within(screen.getByRole('dialog', { name: 'Watcher editor' }));
+    within(screen.getByRole('dialog', { name: 'Automation editor' }));
   const open = async (workflow: Workflow, watchers: Watcher[] = []): Promise<void> => {
     const stored = await backend.saveWorkflow(workflow);
     useAppStore.setState({
@@ -247,13 +247,13 @@ describe('an automation with an Outlook mailbox', () => {
       watchers: watchers.map((one) => ({ ...one, workflowId: stored.id })),
     });
     render(<AutomationsView />);
-    const name = watchers.length === 0 ? '+ New watcher' : 'Edit';
+    const name = watchers.length === 0 ? '+ New automation' : 'Edit';
     await user.click(screen.getAllByRole('button', { name })[0]!);
     if (watchers.length === 0)
       await user.click(dialog().getByRole('button', { name: /A mail arrives/ }));
   };
   const save = async (): Promise<Watcher | undefined> => {
-    const button = dialog().getByRole('button', { name: 'Save watcher' });
+    const button = dialog().getByRole('button', { name: 'Save automation' });
     await waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -301,7 +301,7 @@ describe('an automation with an Outlook mailbox', () => {
       'true',
     );
     expect(dialog().queryByRole('button', { name: 'Try it now' })).toBeNull();
-    const button = dialog().getByRole('button', { name: 'Save watcher' });
+    const button = dialog().getByRole('button', { name: 'Save automation' });
     await waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
     expect(await dialog().findByRole('alert')).toHaveTextContent(

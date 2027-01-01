@@ -325,7 +325,7 @@ impl Connection {
             .iter()
             .any(|id| !servers.iter().any(|server| server.id == *id && server.enabled))
             .then(|| {
-                "This agent uses an app that was removed or turned off. Choose its apps again in Settings under AI agents.".into()
+                "This agent uses an app that was removed or turned off. Choose its apps again in Settings under Your AIs.".into()
             })
     }
 

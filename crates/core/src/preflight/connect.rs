@@ -47,7 +47,7 @@ async fn answer(contact: Contact) -> Finding {
             Err(problem) => (
                 Severity::MayStop,
                 problem,
-                Some("Check your internet connection and the server in the watcher.".into()),
+                Some("Check your internet connection and the server in the automation.".into()),
             ),
         },
         Ask::LocalAi { connection, model } => {
@@ -61,7 +61,7 @@ async fn answer(contact: Contact) -> Finding {
                     Severity::MayStop,
                     format!("{name} answers, but it does not list the model “{model}”."),
                     Some(
-                        "Download the model there, or choose another one in Settings → AI agents."
+                        "Download the model there, or choose another one in Settings → Your AIs."
                             .into(),
                     ),
                 ),

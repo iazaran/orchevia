@@ -1889,7 +1889,7 @@ async fn keep_watcher(
             return Err(problem);
         }
         if known && stored(&watcher.id)?.is_none() {
-            return Err("This watcher was deleted in the meantime.".into());
+            return Err("This automation was deleted in the meantime.".into());
         }
     }
     // Read after that: it can have checked for something new meanwhile.
@@ -1904,7 +1904,7 @@ async fn keep_watcher(
         .save_watcher_if_unchanged(&watcher, expected)
         .map_err(|e| e.to_string())?;
     state.scheduler_wake.notify_one();
-    stored(&watcher.id)?.ok_or_else(|| "Failed to read back saved watcher.".to_string())
+    stored(&watcher.id)?.ok_or_else(|| "Failed to read back saved automation.".to_string())
 }
 
 /// Why this watcher cannot be on. It asks Git about its folders, which takes a
@@ -2046,6 +2046,11 @@ pub fn set_notification_prefs(
         .map_err(|e| e.to_string())
 }
 
+/// The changes that somebody closed in the bar at the top, and the version that they
+/// started with. Mirrored in `important-changes.ts`, which writes it.
+const IMPORTANT_CHANGES_SETTING: &str = "ui.importantChanges";
+const MAX_IMPORTANT_CHANGES_BYTES: usize = 4_000;
+
 const ALLOWED_SETTINGS: &[&str] = &[
     "background.mode",
     orchevia_core::awake::KEEP_AWAKE_SETTING,
@@ -2053,6 +2058,7 @@ const ALLOWED_SETTINGS: &[&str] = &[
     orchevia_core::language::SETTING,
     "ui.theme",
     "ui.sidebarCollapsed",
+    IMPORTANT_CHANGES_SETTING,
     "updates.check",
     "updates.dismissedVersion",
     "onboarding.completed",
@@ -2217,6 +2223,8 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
         orchevia_core::by_hand::MAX_BYTES
     } else if key == benefit::SETTING {
         benefit::MAX_BYTES
+    } else if key == IMPORTANT_CHANGES_SETTING {
+        MAX_IMPORTANT_CHANGES_BYTES
     } else {
         200
     };
@@ -3238,7 +3246,7 @@ pub async fn generate_workflow(
     if !cli_available(&profile.effective_executable()) {
         return Err(format!(
             "The AI '{}' needs '{}', which was not found on PATH. Set the full executable \
-             path in the profile, or install it and choose Look again in Settings → AI agents.",
+             path in the profile, or install it and choose Look again in Settings → Your AIs.",
             profile.name,
             profile.effective_executable()
         ));
@@ -4106,6 +4114,21 @@ mod tests {
             orchevia_core::language::Language::of(&db),
             orchevia_core::language::Language::French
         );
+    }
+
+    #[test]
+    fn closed_changes_have_room_and_stay_bounded() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let key = super::IMPORTANT_CHANGES_SETTING;
+        // So a paired browser may save it without a line in the activity.
+        assert!(key.starts_with("ui."));
+        let ids: Vec<String> = (100..200)
+            .map(|n| format!("a-change-with-a-long-name-{n}"))
+            .collect();
+        let all = serde_json::json!({"since": "1.4.3", "closed": ids}).to_string();
+        super::set_setting_for_db(&db, key, &all).unwrap();
+        assert_eq!(db.get_setting(key).unwrap().as_deref(), Some(&*all));
+        assert!(super::set_setting_for_db(&db, key, &"x".repeat(4_001)).is_err());
     }
 
     #[test]

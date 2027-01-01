@@ -53,7 +53,7 @@ it('restores only after showing what the file holds', async () => {
   expect(choose).toHaveBeenLastCalledWith(false);
   const dialog = await screen.findByRole('alertdialog');
   expect(dialog).toHaveTextContent('by Orchevia 1.1.0: 12 workflows, 1,340 runs');
-  expect(dialog).toHaveTextContent('Schedules and watchers start switched off');
+  expect(dialog).toHaveTextContent('Automations start switched off');
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(restore).not.toHaveBeenCalled();
   expect(discard).toHaveBeenCalledOnce();
@@ -76,7 +76,7 @@ it('explains why a restore is not possible now', async () => {
 
 it('describes a plain database file without inventing a date', () => {
   expect(describeBackup({ workflows: 1, runs: 0, automations: 2 })).toBe(
-    'This file has 1 workflow, 0 runs and 2 schedules and watchers.',
+    'This file has 1 workflow, 0 runs and 2 automations.',
   );
 });
 

@@ -6,11 +6,11 @@ an inspectable preference table — all local.
 
 ## Describe what you want to do
 
-Choose **Workflows → Generate**, describe the goal and select a trusted CLI
+Choose **Workflows → Build with AI**, describe the goal and select a trusted CLI
 or profile under **Who drafts it**. Add a repository under **More options**
 when the draft should follow its playbook. Each new request starts without
 the last goal’s folder, branch or declared inputs. **Edit request** keeps
-those choices for the same draft. Choosing **Generate** starts the following
+those choices for the same draft. Choosing **Build it** starts the following
 process.
 
 1. Orchevia sends a constraining prompt (schema, known kinds, bounded numbers, role
@@ -19,7 +19,7 @@ process.
 3. It checks step types, numeric limits, edges, roles and risks.
 4. The preview lists steps, profiles, missing tools, risky writes, warnings
    and the explanation from the CLI.
-5. Orchevia waits for your decision. **Accept & edit** opens the graph without running
+5. Orchevia waits for your decision. **Use this draft** opens the graph without running
    it. **Edit request** revises the goal. **Retry** asks the CLI again.
 
 The generator cannot invent executable kinds (`shell` rejected), credentials,
@@ -87,7 +87,7 @@ with a missing input file. Choose **Test it** after creating the workflow to use
 the saved examples. For a real run, remove private details from the notes or log
 and choose a profile without tool or file access. Review the answer in **Runs**.
 
-Search the 70 built-in templates by name or kind. Try **First Workflow** for
+Search the 73 built-in templates by name or kind. Try **First Workflow** for
 a local command and approval, **Ticket to Draft PR** for a code review loop,
 or **Product Launch Kit** for writing. [Motif](./scheduling.md#motif-change-reports)
 compares changes between runs. Templates use the `v1` schema.

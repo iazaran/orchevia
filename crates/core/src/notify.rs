@@ -203,7 +203,7 @@ pub fn render_event(event: &NotifyEvent) -> (String, String, Option<String>) {
         ),
         NotifyEvent::FeedbackNeedsAction { watcher, detail } => (
             "News on GitHub".to_string(),
-            format!("Watcher '{watcher}': {detail}"),
+            format!("Automation '{watcher}': {detail}"),
             None,
         ),
         NotifyEvent::Budget {
@@ -221,7 +221,7 @@ pub fn render_event(event: &NotifyEvent) -> (String, String, Option<String>) {
             format!(
                 "AI steps cost USD {spent_usd:.2} of your USD {monthly_usd:.2} budget this month.{}",
                 match (reached, holds) {
-                    (true, true) => " Schedules and watchers with AI steps wait until next month or a higher budget. You can still start workflows yourself.",
+                    (true, true) => " Automations with AI steps wait until next month or a higher budget. You can still start workflows yourself.",
                     (true, false) => " Workflows keep running.",
                     _ => "",
                 }
@@ -586,16 +586,34 @@ pub fn announce(
     run_id: Option<&str>,
 ) {
     // The Inbox keeps English and shows it in the language of its reader.
-    let (title, body) = (say(title), say(body));
+    let words = |line: &str| {
+        if kind == "chat" && !crate::chats::act::is_ours(line) {
+            line.to_string()
+        } else {
+            say(line)
+        }
+    };
+    let (title, body) = (words(title), words(body));
     if let Some(forward) = FORWARDER.get().filter(|_| may_leave(db, run_id)) {
+        let (title, body) = leaving(kind, &title, &body);
         forward(Outgoing {
             kind: kind.to_string(),
-            title: title.clone(),
-            body: body.clone(),
+            title,
+            body,
             run_id: run_id.map(str::to_string),
         });
     }
     show_on_screen(db, &title, &body);
+}
+
+/// What of a notice goes to the services of the person. Others can read there,
+/// so what a customer wrote and who it was stay on this computer.
+pub(crate) fn leaving(kind: &str, title: &str, body: &str) -> (String, String) {
+    if kind == "chat" {
+        let (title, body) = crate::chats::act::OUTSIDE;
+        return (say(title), say(body));
+    }
+    (title.to_string(), body.to_string())
 }
 
 /// Check prefs, persist to the Notification Center and announce the event.

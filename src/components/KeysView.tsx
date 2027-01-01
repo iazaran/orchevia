@@ -39,7 +39,7 @@ export function KeysView(): React.JSX.Element {
       .map((profile) => `${profile.name} (AI)`),
     ...watchers
       .filter((watcher) => watcher.mailbox?.key === name)
-      .map((watcher) => `${watcher.name} (watcher)`),
+      .map((watcher) => `${watcher.name} (automation)`),
   ];
 
   const remove = async (key: KeyInfo): Promise<void> => {
@@ -68,7 +68,11 @@ export function KeysView(): React.JSX.Element {
         current="keys"
         actions={
           local ? (
-            <button className="btn btn-primary" onClick={() => setEditing('new')}>
+            <button
+              className="btn btn-primary"
+              data-help="keys-add"
+              onClick={() => setEditing('new')}
+            >
               Add a key
             </button>
           ) : (

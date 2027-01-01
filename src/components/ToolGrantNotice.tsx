@@ -74,7 +74,7 @@ export function ToolGrantNotice({
         : '';
     void confirmDialog({
       title: 'Allow everything, always?',
-      message: `Claude Code and Codex can then run any program, change any file and use any connected app without asking, in every workflow.${switching} You can change this in Settings → AI agents.`,
+      message: `Claude Code and Codex can then run any program, change any file and use any connected app without asking, in every workflow.${switching} You can change this in Settings → Your AIs.`,
       confirmLabel: 'Allow everything',
       danger: true,
     }).then(async (ok) => {
@@ -99,12 +99,12 @@ export function ToolGrantNotice({
         dormant.length > 0 ? ` (its saved list ${dormant.join(', ')} applies too)` : ''
       }${
         inherited.length > 0
-          ? ` (keeps what Settings → AI agents allows for steps: ${inherited.join(', ')})`
+          ? ` (keeps what Settings → Your AIs allows for steps: ${inherited.join(', ')})`
           : ''
       }`;
     });
     void confirmDialog({
-      title: 'Allow this for your AI agents?',
+      title: 'Allow this for your AIs?',
       message: `${changes.join('; ')}. It counts for every workflow that uses them. What your Claude Code settings allow still applies.`,
       confirmLabel: 'Allow',
     }).then(async (ok) => {
@@ -139,7 +139,7 @@ export function ToolGrantNotice({
         ? {}
         : { onDismiss, dismissLabel: 'Dismiss tool permissions notice' })}
     >
-      <strong>Some steps need more than their AI agent is allowed to do.</strong>
+      <strong>Some steps need more than their AI is allowed to do.</strong>
       <ul className="tool-grant-list" aria-label="Not allowed yet">
         {grants.map((grant) => (
           <li key={grant.profile.id}>

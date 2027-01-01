@@ -255,9 +255,16 @@ export function takeOver(
 
 /** Names that hold no text of anybody. */
 const isText = (name: string): boolean =>
-  !['workflow.id', 'run.id', 'run.date', 'itemIndex', 'input.watcherKind'].includes(
-    name,
-  ) && !(name.startsWith('node.') && /\.(?:status|visits|exitCode|severity)$/.test(name));
+  ![
+    'workflow.id',
+    'run.id',
+    'run.date',
+    'run.time',
+    'run.weekday',
+    'itemIndex',
+    'input.watcherKind',
+  ].includes(name) &&
+  !(name.startsWith('node.') && /\.(?:status|visits|exitCode|severity)$/.test(name));
 
 /** The task and the texts that an answer was made from, each with the name that
  * the person knows. */

@@ -1,6 +1,7 @@
 /**
- * What is certain about a run (mirror of `orchevia-core` `evidence.rs`), and
- * the sentences for it. The page and the copy to share use the same ones.
+ * The checks of a run, and what else is certain about it (mirror of
+ * `orchevia-core` `evidence.rs`), with the sentences for it. The page and the copy
+ * to share use the same ones.
  */
 import { AUTOMATIC, nameOfLanguage, type AskedLanguage } from './answer-language';
 import { andList, shown, t } from './language';
@@ -289,21 +290,30 @@ export const PRACTICE_WORDS: Record<Practice, { label: string; hint: string }> =
   },
 };
 
-/** What is certain and what is open, in a few short sentences. */
-export function firstLine({ counts, status, checks }: Evidence): string {
+/** What ran and what is open, in a few short sentences. */
+export function firstLine({
+  counts,
+  status,
+  checks,
+  statements,
+  practice,
+}: Evidence): string {
   const { ran, failed, skipped, repaired, outdated, open } = counts;
   const said: string[] = [];
-  if (status === 'running' || status === 'paused')
-    said.push('This run is not over yet. This is what is known so far.');
-  if (ran === 0)
+  const over = status !== 'running' && status !== 'paused';
+  if (!over) said.push('This run is not over yet. This is what is known so far.');
+  if (ran === 0 && skipped === 0) {
+    said.push('No test or check ran.');
+    // A dry run has no answer of an AI, and other runs have none to read either.
+    if (over && statements.length > 0 && practice !== 'dryRun')
+      said.push('Read the answer yourself before you use it.');
+  } else if (ran === 0)
     said.push(
-      skipped === 0
-        ? 'No step of this run checked anything.'
-        : either(
-            skipped,
-            'No check ran, 1 was skipped.',
-            (n) => `No check ran, ${n} were skipped.`,
-          ),
+      either(
+        skipped,
+        'No check ran, 1 was skipped.',
+        (n) => `No check ran, ${n} were skipped.`,
+      ),
     );
   else if (skipped === 0)
     said.push(either(ran, '1 check ran.', (n) => `${n} checks ran.`));
@@ -359,13 +369,30 @@ export function firstLine({ counts, status, checks }: Evidence): string {
     said.push(
       either(outdated, '1 thing changed since.', (n) => `${n} things changed since.`),
     );
-  said.push(
-    open === 0
-      ? 'Nothing is open.'
-      : either(open, '1 thing is open.', (n) => `${n} things are open.`),
-  );
+  if (open > 0)
+    said.push(either(open, '1 thing is open.', (n) => `${n} things are open.`));
+  // Without a check it would sound as if somebody had looked.
+  else if (ran > 0) said.push('Nothing is open.');
   return said.join(' ');
 }
+
+/** Whether something of the run can be another one by now. */
+export const comparable = ({ checks, about, canAsk, hidden }: Evidence): boolean =>
+  checks.length > 0 || about.length > 0 || canAsk || hidden > 0;
+
+/** What an AI says and the language that it was asked for stand in the answer. */
+const IN_THE_ANSWER: ReadonlySet<ProofGroupId> = new Set(['statements', 'languages']);
+
+/** Whether the run has nothing that is worth more than one line: no check, nothing
+ * open, nothing sent or changed, and no answer that somebody looked at. */
+export const nothingToShow = (evidence: Evidence): boolean =>
+  evidence.counts.ran === 0 &&
+  evidence.counts.skipped === 0 &&
+  evidence.counts.open === 0 &&
+  evidence.practice === undefined &&
+  evidence.leftOut === 0 &&
+  !comparable(evidence) &&
+  proofGroups(evidence).every(({ id }) => IN_THE_ANSWER.has(id));
 
 // --- the lines
 
@@ -1175,7 +1202,9 @@ export function evidenceMarkdown(evidence: Evidence): string {
       ...(hint === undefined ? [] : [hint]),
       lines.flatMap(lineText).join('\n'),
     ]),
-    `Files were compared with this computer on ${formatTime(evidence.lookedAt)}.`,
+    ...(comparable(evidence)
+      ? [`Files were compared with this computer on ${formatTime(evidence.lookedAt)}.`]
+      : []),
   ];
   return `${parts.join('\n\n')}\n`;
 }

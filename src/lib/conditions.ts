@@ -2,6 +2,7 @@
  * Constrained condition expressions (TypeScript mirror of
  * `orchevia-core/src/conditions.rs`). Keep the grammar in sync:
  * `<variable> <operator> <literal> [and|or ...]` with double-quoted literals.
+ * In place of the literal, `{{input.closes}}` without quotes is that answer.
  */
 import { isVariableName } from './agents';
 import type { Language } from './language';
@@ -26,6 +27,10 @@ export interface ConditionClause {
   right: string;
   /** With `equals`: exactly PASS or FAIL, any other text fails the step. */
   strict?: boolean;
+  /** `right` names an answer of the start form or a value of the run, such as
+   * `{{input.closes}}` (v1.5.0). Without this, as in all older workflows, it is a
+   * text that is compared as it stands there. */
+  variable?: boolean;
 }
 
 export interface ConditionConfig {
@@ -45,8 +50,9 @@ export const clauseOp = (clause: Pick<ConditionClause, 'op' | 'strict'>): Clause
 export const isVerdict = (text: string): boolean => text === 'PASS' || text === 'FAIL';
 
 export function withClauseOp(clause: ConditionClause, op: ClauseOp): ConditionClause {
-  const { left, right } = clause;
-  if (op !== 'verdictIs') return { left, op, right };
+  const { left, right, variable } = clause;
+  if (op !== 'verdictIs')
+    return { left, op, right, ...(variable === true && { variable }) };
   return { left, op: 'equals', right: isVerdict(right) ? right : 'PASS', strict: true };
 }
 
@@ -181,8 +187,14 @@ function parseClause(tokens: Token[]): ConditionClause {
       `Unknown operator '${opText}'. Use one of ==, !=, contains, not contains, verdict, >, <, >=, <=.`,
     );
   }
-  if (op === 'verdictIs') return { left, op: 'equals', right, strict: true };
-  return { left, op, right };
+  const isValue = tokens.at(-1)?.quoted === false && comparedValue(right) !== null;
+  return {
+    left,
+    op: op === 'verdictIs' ? 'equals' : op,
+    right,
+    ...(op === 'verdictIs' && { strict: true }),
+    ...(isValue && { variable: true }),
+  };
 }
 
 /** Parse text into a ConditionConfig. Throws with a human message. */
@@ -218,9 +230,9 @@ export function parseCondition(text: string): ConditionConfig {
 }
 
 function quoteIfNeeded(s: string): string {
-  // Quote what the parser would otherwise split or unescape, and a value
-  // that reads as a connector.
-  if (s === '' || /[\s"\\]/.test(s) || /^(and|or)$/i.test(s))
+  // Quote what the parser would otherwise split or unescape, and a text that
+  // reads as a connector or as the name of a value.
+  if (s === '' || /[\s"\\]/.test(s) || /^(and|or)$/i.test(s) || comparedValue(s) !== null)
     return `"${s.replace(/[\\"]/g, (c) => `\\${c}`)}"`;
   return s;
 }
@@ -229,11 +241,54 @@ function quoteIfNeeded(s: string): string {
 export function renderCondition(config: ConditionConfig): string {
   const joiner = config.logic === 'and' ? ' and ' : ' or ';
   return config.clauses
-    .map(
-      (c) =>
-        `${quoteIfNeeded(c.left)} ${opSymbol(clauseOp(c))} ${quoteIfNeeded(c.right)}`,
-    )
+    .map((c) => {
+      const named = namedValue(c);
+      const right = named === null ? quoteIfNeeded(c.right) : `{{${named}}}`;
+      return `${quoteIfNeeded(c.left)} ${opSymbol(clauseOp(c))} ${right}`;
+    })
     .join(joiner);
+}
+
+/** The one input or value of the run that a text names. Nothing else can be
+ * compared with, not even the result of a step. Whether a clause means the name or
+ * the text is in the clause (`namedValue`). Mirrors Rust `compared_value`. */
+export function comparedValue(right: string): string | null {
+  const name = /^\{\{([\s\S]*)\}\}$/.exec(trimLikeRust(right))?.[1];
+  if (name === undefined) return null;
+  const bare = trimLikeRust(name);
+  return /^(?:input|run)\./.test(bare) && isVariableName(bare) ? bare : null;
+}
+
+/** What `right` names, when the clause compares with a value. */
+export const namedValue = (
+  clause: Pick<ConditionClause, 'right' | 'variable'>,
+): string | null => (clause.variable === true ? comparedValue(clause.right) : null);
+
+/** Why a clause cannot compare with the value that it asks for, or `null`. */
+export const noValue = (
+  clause: Pick<ConditionClause, 'right' | 'variable'>,
+): string | null =>
+  clause.variable === true && namedValue(clause) === null
+    ? `“${clause.right}” is not one answer from the start or one value of the run, so nothing can be compared with it.`
+    : null;
+
+/** A number as Rust reads one (`str::parse::<f64>`), or `null`. An empty text is
+ * none, and neither is `0x10`. */
+function number(text: string): number | null {
+  const bare = trimLikeRust(text);
+  if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(bare)) return Number(bare);
+  const [, sign, word] = /^([+-]?)(inf|infinity|nan)$/i.exec(bare) ?? [];
+  if (word === undefined) return null;
+  if (word.toLowerCase() === 'nan') return NaN;
+  return sign === '-' ? -Infinity : Infinity;
+}
+
+/** The minutes of a time such as `8:30`. 24:00 is the end of the day. */
+function clock(text: string): number | null {
+  const [, hour, minute] = /^(\d{1,2}):([0-5]\d)$/.exec(trimLikeRust(text)) ?? [];
+  if (hour === undefined || minute === undefined) return null;
+  const minutes = Number(hour) * 60 + Number(minute);
+  return minutes <= 24 * 60 ? minutes : null;
 }
 
 /** Evaluate locally (same semantics as the backend). Throws on unknowns.
@@ -246,11 +301,15 @@ export function evalCondition(
 ): boolean {
   if (config.clauses.length === 0) throw new Error('Condition has no clauses.');
   const results = config.clauses.map((clause) => {
-    if (!Object.hasOwn(vars, clause.left)) {
-      throw new Error(`Unknown variable '${clause.left}'.`);
-    }
-    const left = vars[clause.left] as string;
-    const right = clause.right;
+    const known = (name: string): string => {
+      if (!Object.hasOwn(vars, name)) throw new Error(`Unknown variable '${name}'.`);
+      return vars[name] as string;
+    };
+    const left = known(clause.left);
+    const named = namedValue(clause);
+    const wrong = noValue(clause);
+    if (wrong !== null) throw new Error(wrong);
+    const right = named === null ? clause.right : known(named);
     const forms = (): string[] => formsOfReason(right, language);
     switch (clauseOp(clause)) {
       case 'equals':
@@ -273,10 +332,15 @@ export function evalCondition(
       case 'less':
       case 'greaterOrEqual':
       case 'lessOrEqual': {
-        const l = Number(left.trim());
-        const r = Number(right.trim());
-        if (!Number.isFinite(l)) throw new Error(`'${clause.left}' is not numeric.`);
-        if (!Number.isFinite(r)) throw new Error(`Right side '${right}' is not numeric.`);
+        // Two times of a day, such as `{{run.time}}` and 18:00.
+        const times = [clock(left), clock(right)];
+        const both = times[0] !== null && times[1] !== null;
+        const l = both ? times[0] : number(left);
+        const r = both ? times[1] : number(right);
+        if (l === null || l === undefined)
+          throw new Error(`'${clause.left}' is not numeric (value '${left}').`);
+        if (r === null || r === undefined)
+          throw new Error(`Right side '${right}' is not numeric.`);
         if (clause.op === 'greater') return l > r;
         if (clause.op === 'less') return l < r;
         if (clause.op === 'greaterOrEqual') return l >= r;

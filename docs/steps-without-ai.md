@@ -389,7 +389,7 @@ change what you like and send it yourself. Orchevia never sends it.
 - **Mailbox**: the one that the mail came to, or a certain one. Connect it in
   [Settings → Apps](./scheduling.md#outlook-and-microsoft-365).
 - **Which mail to answer**: normally the mail that started the run. The workflow then needs a
-  watcher **A mail arrives** with an Outlook mailbox. The two inputs for it are added by themselves.
+  automation **A mail arrives** with an Outlook mailbox. The two inputs for it are added by themselves.
 - The draft goes to the sender. Tick the box to address everyone who got the mail.
 - The text stays plain text. Signs such as `<b>` arrive as you see them.
 - The run shows the draft with **Open the draft in Outlook** and **Is it still there?**, which says

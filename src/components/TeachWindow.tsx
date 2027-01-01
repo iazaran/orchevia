@@ -815,7 +815,7 @@ function WithAi({
   if (profiles.length === 0)
     return (
       <Notice inline variant="info">
-        To let an AI write the answers, first connect one in Settings → AI agents.
+        To let an AI write the answers, first connect one in Settings → Your AIs.
       </Notice>
     );
   return (

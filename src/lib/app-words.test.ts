@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { appCategories, appNames, askedFor, OTHER_APPS, plainWords } from './app-words';
-import { BUSINESS_APPS } from './business-apps';
+import { BUSINESS_APPS, isOwnApp } from './business-apps';
 import { MCP_CATEGORIES, MCP_PRESETS } from './integrations';
 import list from './app-words.json';
 
@@ -18,7 +18,8 @@ describe('the words that people use for apps', () => {
       expect(askedFor(app.name).named, app.name).toEqual([app.id]);
       for (const name of appNames(app.id))
         expect(askedFor(name).named, name).toEqual([app.id]);
-      expect(appCategories(app.id).length, app.name).toBeGreaterThan(0);
+      // The own app needs no connection, so no list of apps to connect has it.
+      expect(appCategories(app.id).length > 0, app.name).toBe(!isOwnApp(app));
     }
     expect(appCategories('odoo')).toEqual(['Business & sales']);
     expect(appCategories('excel')).toEqual(['Work & docs']);

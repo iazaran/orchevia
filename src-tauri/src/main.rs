@@ -8,6 +8,7 @@ mod alerts;
 mod alongside;
 mod assistants;
 mod business;
+mod chats;
 mod commands;
 mod connection;
 mod keys;
@@ -257,6 +258,7 @@ fn open_app() {
                 connector: Arc::clone(&state.connector),
                 db: Arc::clone(&db),
             });
+            chats::start(&state);
             app.manage(state);
             web_export::start(app.handle());
             app.manage(alerts::Alerts::start(Arc::clone(&db), browsers));
@@ -392,7 +394,7 @@ fn open_app() {
                         std::thread::spawn(|| {
                             orchevia_core::notify::dispatch_os(
                                 &say("Orchevia is still running"),
-                                &say("Schedules and watchers keep running. Open Orchevia from your app menu to show it again; quit from Automations → Background mode."),
+                                &say("Automations keep running. Open Orchevia from your app menu to show it again; quit from Automations → Background mode."),
                             );
                         });
                     }
@@ -667,6 +669,19 @@ fn open_app() {
             business::finish_app_sign_in,
             business::cancel_app_sign_in,
             business::try_app_action,
+            chats::list_chats,
+            chats::open_chat,
+            chats::chat_seen,
+            chats::answer_chat,
+            chats::set_chat_state,
+            chats::delete_chat,
+            chats::open_chat_file,
+            chats::chat_lines,
+            chats::chat_rooms,
+            chats::message_receiver,
+            chats::set_up_message_receiver,
+            chats::check_message_receiver,
+            chats::remove_message_receiver,
             commands::diagnostics_bundle,
             commands::role_map_default,
             commands::list_templates,

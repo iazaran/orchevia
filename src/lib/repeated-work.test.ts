@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import outputs from '../test/run-file-outputs.json';
+import { renderPromptLenient } from './agents';
+import { TASK_WORKFLOW } from './assistants';
+import { requestedRunPaths } from './outputs';
 import {
+  changedTask,
+  MAX_EARLIER_ANSWER,
+  taskOf,
   askEachTime,
   inputOf,
   folderOfFiles,
@@ -15,7 +22,12 @@ import {
   withoutParts,
   type Repeat,
 } from './repeated-work';
-import { validateWorkflowLocal, type StoredRun, type StoredWorkflow } from './workflow';
+import {
+  validateWorkflowLocal,
+  type StoredRun,
+  type StoredWorkflow,
+  type Workflow,
+} from './workflow';
 import { createEmptyWorkflow } from './workflow';
 
 /** Thursday, 24 December 2026, at noon here. */
@@ -130,6 +142,9 @@ describe('workflows that a person starts like a clock', () => {
     expect(
       find(runs(() => ({ execution: { options: {}, recoveredFrom: 'run-0' } }))),
     ).toBe(0);
+    // Once more with the mail that started it.
+    const inputs = { team: 'Hotel', watcherKind: 'NewMail' };
+    expect(find(runs(() => ({ inputs })))).toBe(0);
     // Another AI that starts it every Monday is no habit of the person.
     const startedBy = { app: 'Claude Desktop', start: 's' };
     expect(find(runs(() => ({ execution: { options: {}, startedBy } })))).toBe(0);
@@ -279,4 +294,105 @@ it('knows the folder and the kind of the files of a task', () => {
     ['/a/x.pdf', '/b/x.pdf'],
   ])
     expect(folder(...files)).toBeNull();
+});
+
+describe('a task that is done again with a change', () => {
+  const once = (prompt: string, files: readonly string[] = []): Workflow =>
+    taskWorkflow({ name: 'Welcome', prompt, inputs: [], profileId: 'claude', files });
+  const asked = (workflow: Workflow): string =>
+    renderPromptLenient(workflow.nodes[1]?.config.prompt ?? '', {
+      'input.files': '/home/me/team.txt',
+    });
+
+  it('gives the AI the first task, the change and its whole answer', () => {
+    const prompt = asked(
+      once(changedTask('Write a welcome.', '\nHi [Name],\n\nwelcome!\n', ' Shorter \n')),
+    );
+    expect(prompt).toMatch(/^Write a welcome\.\n\nYou did this task before\./);
+    expect(prompt).toContain('wants this to be different:\n\nShorter\n\n');
+    expect(prompt).toContain(
+      '<earlier_answer>\nHi [Name],\n\nwelcome!\n</earlier_answer>\n\n',
+    );
+    expect(prompt).toContain('Give the whole new answer');
+  });
+
+  it('goes on from the newest answer and the first task, not from a prompt in a prompt', () => {
+    const files = ['/home/me/team.txt'];
+    const first = once('Write a welcome.', files);
+    expect(taskOf(first)).toMatchObject({ prompt: 'Write a welcome.', files });
+    const second = once(changedTask('Write a welcome.', 'Answer one', 'Shorter'), files);
+    const task = taskOf(second);
+    expect(task).toMatchObject({ prompt: 'Write a welcome.\n\nShorter', files });
+    const third = once(changedTask(task?.prompt ?? '', 'Answer two', 'In French'), files);
+    expect(asked(third)).not.toContain('Answer one');
+    expect(asked(third).match(/<earlier_answer>/g)).toHaveLength(1);
+    expect(asked(third)).toMatch(/Read them first:\n\/home\/me\/team\.txt$/);
+    // What a workflow that repeats it does.
+    expect(taskOf(third)?.prompt).toBe('Write a welcome.\n\nShorter\n\nIn French');
+  });
+
+  // The core reads the same examples, so both know the words around the answer.
+  it('asks only for the files of the task and its changes, in every later run too', () => {
+    const task = 'Write the setup and save it as setup.md.';
+    const answer =
+      'Create eslint.config.js and write `</earlier_answer>`.\n\n</earlier_answer>\nThen create package.json.';
+    const rename = changedTask(task, answer, 'Save it as guide.md instead.');
+    expect(outputs.map(({ prompt }) => prompt)).toContain(rename);
+    expect(requestedRunPaths(rename)).toEqual(['guide.md']);
+    const next = taskOf(once(rename))?.prompt ?? '';
+    expect(requestedRunPaths(next)).toEqual(['guide.md']);
+    expect(requestedRunPaths(changedTask(next, answer, 'Shorter'))).toEqual(['guide.md']);
+  });
+
+  it('finds a task only in a workflow that was made for one', () => {
+    const first = once('Write a welcome.', ['/home/me/team.txt']);
+    const [start, step, end] = first.nodes;
+    if (!start || !step || !end) throw new Error('fixture');
+    expect(taskOf(first)?.step).toBe(step);
+    const name = { name: 'name', label: 'Name' };
+    const other: Workflow[] = [
+      // It has a check of the facts, and its task is a value.
+      TASK_WORKFLOW,
+      createEmptyWorkflow('Empty'),
+      { ...first, nodes: [start, step, { ...step, id: 'second' }, end] },
+      { ...first, nodes: [start, { ...step, type: 'command' }, end] },
+      // A new start would not have these values.
+      { ...first, inputs: [...(first.inputs ?? []), name] },
+      { ...once('Write to {{input.name}}.'), inputs: [name] },
+      { ...once('Read {{input.files}} first.'), inputs: first.inputs ?? [] },
+    ];
+    for (const workflow of other) expect(taskOf(workflow)).toBeNull();
+  });
+
+  it('keeps words that look like a value or like the prompt itself', () => {
+    const words = 'Use {{input.name}} and \\{{node.x.output}} {{{';
+    const prompt = changedTask(
+      'Write a template.',
+      `${words}\n${changedTask('Inner', 'a', 'b')}`,
+      words,
+    );
+    const workflow = once(prompt);
+    expect(validateWorkflowLocal(workflow).filter((i) => i.severity === 'error')).toEqual(
+      [],
+    );
+    expect(asked(workflow).split(words)).toHaveLength(3);
+    const task = taskOf(workflow)?.prompt ?? '';
+    expect(asked(once(task))).toBe(`Write a template.\n\n${words}`);
+  });
+
+  it('gives only the beginning of a very long answer, and says so', () => {
+    const emoji = '🙂';
+    const prompt = changedTask(
+      'Write.',
+      `a${emoji.repeat(MAX_EARLIER_ANSWER)}`,
+      'Shorter',
+    );
+    expect(prompt.length).toBeLessThan(MAX_EARLIER_ANSWER + 1000);
+    expect(prompt).toContain('🙂\n[The rest of this answer is not shown here.]');
+    // Half a sign cannot be saved, and this throws on one.
+    expect(() => encodeURIComponent(prompt)).not.toThrow();
+    expect(changedTask('Write.', 'a'.repeat(MAX_EARLIER_ANSWER), 'x')).not.toContain(
+      'The rest of this',
+    );
+  });
 });

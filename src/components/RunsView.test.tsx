@@ -10,7 +10,8 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { __setMockBackendForTests, getBackend, type Backend } from '../lib/backend';
-import { createDefaultProfile } from '../lib/agents';
+import { createDefaultProfile, type AgentProfile } from '../lib/agents';
+import { doTask } from '../lib/do-once';
 import { setLanguage, setWordsForTests } from '../lib/language';
 import { setUiMode } from '../lib/ui-mode';
 import { useAppStore } from '../store';
@@ -24,6 +25,7 @@ import type {
 } from '../lib/workflow';
 import { createEmptyWorkflow, NODE_KIND_META } from '../lib/workflow';
 import { runMatches } from '../lib/run-search';
+import { WELCOME_REPLY } from '../test/welcome-reply';
 import { ConfirmHost } from './ConfirmDialog';
 import { RunsView } from './RunsView';
 import { emptyUsageSummary } from '../lib/usage';
@@ -1177,7 +1179,13 @@ it('shows refused tool calls and adds the suggested rules to the profile', async
   ).toBeInTheDocument();
 });
 
-it('shows only the short result a final AI step ended with, the rest under Open full report', async () => {
+/** A finished run of one AI step with this reply, open on the page. */
+async function reportOf(
+  stdout: string,
+  execution?: StoredRun['execution'],
+  /** Its AI, when the page has to know it. */
+  ai?: AgentProfile,
+): Promise<HTMLElement> {
   const backend = __setMockBackendForTests();
   const run: StoredRun = {
     id: 'result-run',
@@ -1185,61 +1193,35 @@ it('shows only the short result a final AI step ended with, the rest under Open 
     status: 'succeeded',
     startedAt: '2026-12-01T09:00:00.000Z',
     finishedAt: '2026-12-01T09:05:00.000Z',
+    ...(execution !== undefined && { execution }),
   };
-  const stdout =
-    'Long research notes about every hotel.\n\n## Result\n**Booked 3 of 4 hotels.**\n\n| Night | Hotel |\n| --- | --- |\n| 1 | Ritz |';
-  const results: StoredNodeResult[] = [
-    {
-      id: 1,
-      runId: run.id,
-      nodeId: 'start',
-      status: 'succeeded',
-      stdout: '',
-      stderr: '',
-      startedAt: run.startedAt,
-    },
-    {
-      id: 2,
-      runId: run.id,
-      nodeId: 'plan',
-      status: 'succeeded',
-      stdout,
-      stderr: '',
-      startedAt: run.startedAt,
-    },
-    {
-      id: 3,
-      runId: run.id,
-      nodeId: 'end',
-      status: 'succeeded',
-      stdout: '',
-      stderr: '',
-      startedAt: run.startedAt,
-    },
-  ];
+  const results = ['start', 'plan', 'end'].map((nodeId, index): StoredNodeResult => ({
+    id: index + 1,
+    runId: run.id,
+    nodeId,
+    status: 'succeeded',
+    stdout: nodeId === 'plan' ? stdout : '',
+    stderr: '',
+    startedAt: run.startedAt,
+  }));
   vi.spyOn(backend, 'listRuns').mockResolvedValue([run]);
   vi.spyOn(backend, 'getRunResults').mockResolvedValue(results);
   vi.spyOn(backend, 'getRunFindings').mockResolvedValue([]);
+  const place = { position: { x: 0, y: 0 }, config: {} };
   vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue({
     schemaVersion: 6,
     id: 'trip-wf',
     name: 'Trip',
     nodes: [
-      {
-        id: 'start',
-        type: 'start',
-        label: 'Start',
-        position: { x: 0, y: 0 },
-        config: {},
-      },
+      { id: 'start', type: 'start', label: 'Start', ...place },
       {
         id: 'plan',
         type: 'agent',
         label: 'Plan the trip',
-        position: { x: 0, y: 0 },
-        config: {},
+        ...place,
+        config: { ...(ai !== undefined && { agentProfileId: ai.id }) },
       },
-      { id: 'end', type: 'end', label: 'End', position: { x: 0, y: 0 }, config: {} },
+      { id: 'end', type: 'end', label: 'End', ...place },
     ],
     edges: [
       { id: 'a', source: 'start', target: 'plan' },
@@ -1251,16 +1233,164 @@ it('shows only the short result a final AI step ended with, the rest under Open 
     activeRunId: run.id,
     runResults: { [run.id]: results },
     workflows: [],
-    profiles: [],
+    profiles: ai === undefined ? [] : [ai],
   });
-  const user = userEvent.setup();
   render(<RunsView />);
-  const report = await screen.findByRole('region', { name: 'Run report' });
+  return screen.findByRole('region', { name: 'Run report' });
+}
+
+const LONG_NOTES = `Long research notes about every hotel.\n\n${'The next hotel has a garden, and breakfast is not in the price.\n'.repeat(40)}`;
+
+it('shows only the short result a final AI step ended with, the rest under Open full report', async () => {
+  const user = userEvent.setup();
+  const report = await reportOf(
+    `${LONG_NOTES}\n## Result\n**Booked 3 of 4 hotels.**\n\n| Night | Hotel |\n| --- | --- |\n| 1 | Ritz |`,
+  );
   await waitFor(() => expect(report).toHaveTextContent('Booked 3 of 4 hotels.'));
   expect(within(report).getByRole('table')).toHaveTextContent('Ritz');
   expect(report).not.toHaveTextContent('Long research notes');
   await user.click(within(report).getByRole('button', { name: 'Open full report' }));
   expect(await screen.findByRole('dialog')).toHaveTextContent('Long research notes');
+});
+
+it.each([
+  { kind: 'a saved workflow', execution: undefined },
+  {
+    kind: 'a task that was done once',
+    execution: { options: {}, file: { name: 'Welcome', path: '' } },
+  },
+])(
+  'shows the message that somebody asked for without a click: $kind',
+  async ({ execution }) => {
+    const report = await reportOf(WELCOME_REPLY, execution);
+    await waitFor(() => expect(report).toHaveTextContent('Welcome to the team!'));
+    expect(report).toHaveTextContent('The welcome message is written but not sent.');
+    expect(within(report).getByRole('table')).toHaveTextContent('Full text above');
+  },
+);
+
+it('shows a message in a quote without its signs when the reply has nothing else', async () => {
+  const [message = ''] = WELCOME_REPLY.split('\n## Result');
+  const report = await reportOf(message, {
+    options: {},
+    file: { name: 'Welcome', path: '' },
+  });
+  await waitFor(() => expect(report).toHaveTextContent('Welcome to the team!'));
+  expect(report.querySelector('blockquote')).toHaveTextContent(/^Hi \[Name\],/);
+  expect(report).not.toHaveTextContent('>');
+});
+
+/** A task from Home. Earlier versions asked it for a short result at the end. */
+const ONCE = { options: {}, file: { name: 'Hotels', path: '' } };
+
+it('shows the short result of an earlier long answer, and never cuts a new one', async () => {
+  const reply = `${LONG_NOTES}\n## Result\nThe garden hotel is the best one.`;
+  const before = await reportOf(reply, ONCE);
+  await waitFor(() =>
+    expect(before).toHaveTextContent('The garden hotel is the best one.'),
+  );
+  expect(before).not.toHaveTextContent('Long research notes');
+  cleanup();
+  const now = await reportOf(reply, { ...ONCE, wholeAnswer: true });
+  await waitFor(() => expect(now).toHaveTextContent('Long research notes'));
+  expect(now).toHaveTextContent('The garden hotel is the best one.');
+});
+
+it('shows a short answer that is data as it is, without a click', async () => {
+  const answer = '{"answer":42,"why":"<b>sum</b>"}';
+  const report = await reportOf(answer, { ...ONCE, wholeAnswer: true });
+  expect(await within(report).findByText(answer)).toBeVisible();
+  expect(report).toHaveTextContent('Last text output, from step 1');
+  expect(report.querySelector('b')).toBeNull();
+  cleanup();
+  const many = JSON.stringify(Array.from({ length: 900 }, (_, index) => index));
+  const long = await reportOf(many, { ...ONCE, wholeAnswer: true });
+  await waitFor(() =>
+    expect(long).toHaveTextContent('The full report has the output from step 1'),
+  );
+  expect(long).not.toHaveTextContent('[0,1,2');
+  cleanup();
+  // The data of a workflow is for its next step.
+  const workflow = await reportOf(answer);
+  await waitFor(() => expect(workflow).toHaveTextContent('The full report has'));
+  expect(workflow).not.toHaveTextContent('42');
+});
+
+it('links an address that is all of a short result', async () => {
+  const report = await reportOf(`${LONG_NOTES}\n## Result\nhttps://example.com/plan`);
+  const link = await within(report).findByRole('link', {
+    name: 'https://example.com/plan',
+  });
+  expect(link).toHaveAttribute('href', 'https://example.com/plan');
+  expect(report).not.toHaveTextContent('Long research notes');
+});
+
+it('makes no link of a plain address with a hidden password', async () => {
+  const report = await reportOf(
+    'Saved at https://account.test:<password>@service.test/file and https://example.com.',
+  );
+  const links = await within(report).findAllByRole('link', { name: /^http/ });
+  expect(links.map((link) => link.textContent)).toEqual(['https://example.com']);
+});
+
+it('does a task from Home again below its answer, and opens the new answer', async () => {
+  const backend = __setMockBackendForTests();
+  const ai = { ...createDefaultProfile('claude'), name: 'My Claude' };
+  await backend.saveAgentProfile(ai);
+  const first = await doTask('Write a short welcome.', ai.id);
+  const ends = (id: string): Promise<void> =>
+    vi.waitFor(async () => expect((await backend.getRun(id))?.status).toBe('succeeded'), {
+      timeout: 3_000,
+    });
+  await ends(first);
+  useAppStore.setState({
+    runs: await backend.listRuns(),
+    activeRunId: first,
+    runResults: { [first]: await backend.getRunResults(first) },
+    workflows: [],
+    profiles: await backend.listAgentProfiles(),
+  });
+  const user = userEvent.setup();
+  render(<RunsView />);
+  const field = await screen.findByLabelText('What should be different?');
+  const report = screen.getByRole('region', { name: 'Run report' });
+  const repeat = screen.getByRole('region', { name: 'Do you need this more often?' });
+  const before = Node.DOCUMENT_POSITION_PRECEDING;
+  expect(field.compareDocumentPosition(report) & before).toBeTruthy();
+  expect(repeat.compareDocumentPosition(field) & before).toBeTruthy();
+  await user.type(field, 'In French');
+  await user.click(screen.getByRole('button', { name: 'Do it again with this change' }));
+  await waitFor(() => expect(useAppStore.getState().activeRunId).not.toBe(first));
+  const second = useAppStore.getState().activeRunId ?? '';
+  await ends(second);
+  const asked = (await backend.getRunWorkflow(second))?.nodes[1]?.config.prompt;
+  const [answer] = (await backend.getRunResults(first)).filter(
+    (row) => row.stdout !== '',
+  );
+  expect(asked).toContain(answer?.stdout.trim().slice(0, 40));
+  expect(asked).toContain('\n\nIn French\n\n');
+  expect((await backend.listRuns()).map((run) => run.id)).toEqual([second, first]);
+});
+
+it('offers a change only below a task that is no workflow in the list', async () => {
+  const ai = { ...createDefaultProfile('claude'), name: 'My Claude' };
+  const field = (): HTMLElement | null =>
+    screen.queryByLabelText('What should be different?');
+  await reportOf(WELCOME_REPLY, ONCE, ai);
+  await waitFor(() => expect(field()).toBeVisible());
+  const definition = await getBackend().getRunWorkflow('result-run');
+  if (!definition) throw new Error('fixture');
+  // Kept meanwhile: it is changed as a workflow.
+  const at = '2026-12-01T09:06:00.000Z';
+  const { id, name } = definition;
+  const kept = { id, name, definition, createdAt: at, updatedAt: at };
+  act(() => useAppStore.setState({ workflows: [kept] }));
+  expect(field()).toBeNull();
+  cleanup();
+  // The run of a workflow that was deleted, with the same step and the same AI.
+  const report = await reportOf(WELCOME_REPLY, undefined, ai);
+  await waitFor(() => expect(report).toHaveTextContent('Welcome to the team!'));
+  expect(field()).toBeNull();
 });
 
 it.each([

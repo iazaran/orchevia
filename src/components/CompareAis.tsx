@@ -509,8 +509,8 @@ export function CompareAis({
               )}
               {others.length === 0 && (
                 <p className="field-hint">
-                  You have connected one AI. Connect another one under Settings → AI
-                  agents.
+                  You have connected one AI. Connect another one under Settings → Your
+                  AIs.
                 </p>
               )}
             </fieldset>

@@ -387,7 +387,7 @@ mod tests {
         let newest = &db.list_notifications(1, false).unwrap()[0];
         assert_eq!(newest.title, "Monthly AI budget used up");
         assert!(newest.body.contains("USD 10.00"), "{}", newest.body);
-        assert!(newest.body.contains("Schedules and watchers"));
+        assert!(newest.body.contains("Automations"));
 
         let january = at("2027-01-10T10:00:00Z");
         check(&db, january);

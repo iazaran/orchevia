@@ -7,7 +7,8 @@ import { withText, type Trial } from '../lib/examples';
 import { useQuietTest } from '../lib/useTrial';
 import type { StoredWorkflow, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
-import { ExamplesPanel, KeepExampleButton, ProposalTest } from './Examples';
+import { ExamplesPanel, ProposalTest } from './Examples';
+import { RunMore } from './RunActions';
 
 const at = { x: 0, y: 0 };
 const flow = (profile: string, message = '{{node.think.output}}'): Workflow => ({
@@ -350,8 +351,9 @@ describe('examples', () => {
     const run = await getBackend().getRun(runId);
     if (run === null) throw new Error('no run');
     const said = vi.fn();
-    render(<KeepExampleButton run={run} onMessage={said} />);
-    click('Keep as an example');
+    render(<RunMore run={run} onMessage={said} />);
+    click('More for this run');
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Keep as an example/ }));
     await waitFor(() =>
       expect(said).toHaveBeenCalledWith(
         expect.stringContaining('“Noor” is an example now.'),

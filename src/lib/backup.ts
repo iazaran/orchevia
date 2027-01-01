@@ -22,7 +22,7 @@ export function describeBackup(backup: BackupSummary): string {
       : `on ${new Date(saved).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })}`,
     backup.version === undefined ? '' : `by Orchevia ${backup.version}`,
   ].filter((part) => part !== '');
-  const contents = `${count(backup.workflows, 'workflow', 'workflows')}, ${count(backup.runs, 'run', 'runs')} and ${count(backup.automations, 'schedule or watcher', 'schedules and watchers')}`;
+  const contents = `${count(backup.workflows, 'workflow', 'workflows')}, ${count(backup.runs, 'run', 'runs')} and ${count(backup.automations, 'automation', 'automations')}`;
   return origin.length === 0
     ? `This file has ${contents}.`
     : `Saved ${origin.join(' ')}: ${contents}.`;

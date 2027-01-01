@@ -419,6 +419,23 @@ pub(super) async fn dispatch(
         "try_app_action" => {
             encode(crate::business::try_app_action(state, arg!("action"), arg!("vars")).await?)
         }
+        "list_chats" => encode(crate::chats::list_chats(state, arg!("most"), arg!("find"))?),
+        "open_chat" => encode(crate::chats::open_chat(state, arg!("id"), arg!("most"))?),
+        "chat_seen" => encode(crate::chats::chat_seen(state, arg!("id"), arg!("newest"))?),
+        // Without a file: the browser could name any one of this computer.
+        "answer_chat" => {
+            encode(crate::chats::answer_chat(state, arg!("id"), arg!("text"), None).await?)
+        }
+        "set_chat_state" => encode(crate::chats::set_chat_state(
+            state,
+            arg!("id"),
+            arg!("answers"),
+        )?),
+        "delete_chat" => encode(crate::chats::delete_chat(state, arg!("id"))?),
+        "chat_lines" => encode(crate::chats::chat_lines(state)?),
+        "chat_rooms" => {
+            encode(crate::chats::chat_rooms(state, arg!("app"), arg!("account")).await?)
+        }
         "list_mcp_servers" => encode(commands::list_mcp_servers(state)?),
         "save_mcp_server" => encode(commands::save_mcp_server(
             state,

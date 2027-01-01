@@ -121,6 +121,9 @@ export interface RunExecution {
    * Orchevia, or a task that is done once (`isOnce` in `do-once.ts`).
    */
   file?: RunFile;
+  /** A task that is done once and was not asked for a short result: its whole reply is
+   * the answer. An earlier version asked, and says nothing here. */
+  wholeAnswer?: boolean;
 }
 /** Mirrors `RunFile`. */
 export interface RunFile {

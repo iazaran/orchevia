@@ -20,6 +20,22 @@
     ]
   },
   {
+    "name": "what a message in a chat puts into a run",
+    "nodes": [],
+    "theirs": [
+      "{{input.chatText}}",
+      "{{input.chatHistory}}",
+      "From: {{input.chatFrom}}",
+      "{{input.chatFiles}}"
+    ],
+    "others": [
+      "{{input.chat}}",
+      "{{input.chatRules}}",
+      "{{input.chatLastAnswer}}",
+      "{{run.time}}"
+    ]
+  },
+  {
     "name": "every kind of step that reads a mail",
     "nodes": [
       {

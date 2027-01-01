@@ -5,7 +5,7 @@
  */
 import { withoutAiRules } from './ai-rules';
 import { alertKind, type AlertChannel } from './alerts';
-import { knownAction } from './business-apps';
+import { isOwnApp, knownAction } from './business-apps';
 import {
   exampleDay,
   outcomeChanges,
@@ -176,7 +176,14 @@ function needsOf(workflow: Workflow): RoutineNeed[] {
       add('service', config.sendTo ?? '', node);
     else if (type === 'http') {
       const app = config.appAction === undefined ? null : knownAction(config.appAction);
-      if (app !== null) add('app', app.app.name, node);
+      if (app !== null)
+        add(
+          'app',
+          isOwnApp(app.app)
+            ? 'a service with messages, such as Telegram or Slack'
+            : app.app.name,
+          node,
+        );
       if (config.website !== undefined) add('website', config.website.name, node);
       const key = config.http?.auth?.key;
       if (key !== undefined && key !== '') add('key', key, node);

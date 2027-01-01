@@ -209,7 +209,7 @@ upload (multipart) does not work yet.
   When the file changes, you are asked again.
 - **It is never sent twice.** The same file goes to the same address once, also from another run or
   another workflow. When the answer of the service got lost, the step stops. Look at the page of the
-  service, then say in **Inbox → Sent and changed** whether it is there.
+  service, then say in **Runs → Sent and changed** whether it is there.
 - The number that the service gave is in the line under **Sent and changed**.
 - **Try it now** is off for such a step, because it would really send.
 - A rehearsal checks the e-invoice and shows what it would send.

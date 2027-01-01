@@ -73,7 +73,7 @@ it('only asks for an AI when none is chosen', async () => {
   const look = vi.spyOn(getBackend(), 'previewAgentCommand');
   render(<ExactCommand profileId="" prompt="" workingDir={undefined} />);
   await userEvent.click(button('Show the exact command'));
-  expect(screen.getByText('Choose an AI agent first.')).toBeVisible();
+  expect(screen.getByText('Choose an AI first.')).toBeVisible();
   expect(screen.queryByText(/For the first try/)).toBeNull();
   expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
   expect(look).not.toHaveBeenCalled();

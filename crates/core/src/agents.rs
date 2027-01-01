@@ -242,7 +242,7 @@ impl AgentRole {
 /// Explicit names are portable, but must identify exactly one configured profile.
 pub fn resolve_profile_name(name: &str, profiles: &[AgentProfile]) -> Result<String, String> {
     find_profile_by_name(name, profiles)?
-        .ok_or_else(|| format!("There is no AI named '{name}'. Add it in Settings → AI agents."))
+        .ok_or_else(|| format!("There is no AI named '{name}'. Add it in Settings → Your AIs."))
 }
 
 /// The profile a name picks: `Ok(None)` when no profile has the name, an

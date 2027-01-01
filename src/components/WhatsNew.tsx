@@ -3,6 +3,7 @@ import { getBackend, mayEdit } from '../lib/backend';
 import { WHATS_NEW, WHATS_NEW_SETTING, showWhatsNew } from '../lib/whats-new';
 import { useAppStore } from '../store';
 import { CloseButton } from './CloseButton';
+import { openBuilder } from './BuildWithAi';
 import { Icon } from './Icon';
 import { ExampleWindow } from './TryExample';
 import { version } from '../../package.json';
@@ -65,13 +66,14 @@ export function WhatsNew(): React.JSX.Element | null {
               {item.action !== undefined && (!('here' in item.action) || mayEdit()) && (
                 <button
                   type="button"
-                  className="btn btn-ghost btn-inline"
+                  className={`btn btn-inline ${'here' in item.action && item.action.here === 'build' ? 'btn-build' : 'btn-ghost'}`}
                   onClick={() => {
                     const action = item.action;
                     if (action === undefined) return;
                     if ('view' in action) setView(action.view);
                     else if ('here' in action) {
                       if (action.here === 'example') setExample(true);
+                      else if (action.here === 'build') openBuilder();
                       // The page shows a field that gets the focus.
                       else document.getElementById('home-goal')?.focus();
                     } else setShortcutsOpen(true);

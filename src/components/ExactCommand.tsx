@@ -96,7 +96,7 @@ export function ExactCommand({
       {open && (
         <div id={id} className="exact-command">
           {profileId === '' ? (
-            <p className="field-hint">Choose an AI agent first.</p>
+            <p className="field-hint">Choose an AI first.</p>
           ) : answer === null ? (
             <p className="field-hint" role="status">
               One moment…

@@ -39,6 +39,16 @@
     { "name": "description", "label": "Notes", "example": "Came from the website." },
     { "name": "size", "label": "Size in bytes", "example": "48213" },
     { "name": "changed", "label": "Last changed", "example": "2026-12-20 09:15" },
+    {
+      "name": "message",
+      "label": "Message",
+      "example": "Do you have this table in oak too?"
+    },
+    {
+      "name": "conversation",
+      "label": "Conversation",
+      "example": "c4f1b2a09d3e5c6b7a8f0"
+    },
     { "name": "link", "label": "Link", "example": "https://example.com/4201" },
     {
       "name": "file",
@@ -5182,6 +5192,723 @@
             "most": 50,
             "from": 1
           }
+        }
+      ]
+    },
+    {
+      "id": "conversations",
+      "name": "Conversations",
+      "about": "Answers people who write to you on Slack, WhatsApp, Telegram, Discord or Teams.",
+      "words": "chat messages customer service support helpdesk reply answer escalate handover inbox slack whatsapp telegram discord teams",
+      "docs": "https://github.com/iazaran/orchevia/blob/main/docs/messages.md",
+      "signIn": { "kind": "none", "keyLabel": "", "steps": [] },
+      "base": "https://orchevia.dev",
+      "wire": "chats",
+      "says": ["error"],
+      "actions": [
+        {
+          "id": "answer",
+          "name": "Answer in a conversation",
+          "help": "Writes back where the customer wrote: the same app, the same chat and the same thread.",
+          "words": "reply respond customer message chat support write back slack whatsapp telegram discord teams",
+          "fields": [
+            {
+              "name": "conversation",
+              "label": "Conversation",
+              "help": "Usually the one whose message started the run.",
+              "required": true,
+              "default": "{{input.chatId}}",
+              "example": "{{input.chatId}}"
+            },
+            {
+              "name": "text",
+              "label": "Message",
+              "help": "It goes out exactly like this. A long text goes out as several messages.",
+              "type": "long",
+              "required": true,
+              "example": "Your order is ready. You can pick it up today until 18:00."
+            },
+            {
+              "name": "file",
+              "label": "File",
+              "help": "Leave it empty to send only the text.",
+              "type": "file",
+              "example": "/home/me/price-list.pdf"
+            },
+            {
+              "name": "notice",
+              "label": "Say once that an AI writes",
+              "help": "Stands above the first answer that a workflow sends in a conversation. In the European Union, people have to know when they write with an AI.",
+              "type": "long",
+              "example": "You are writing with our AI assistant. A person helps you too: just ask."
+            }
+          ],
+          "results": { "id": "id", "name": "name", "conversation": "conversation" },
+          "again": { "by": "ask", "where": "the conversation in the app" },
+          "needs": "The connection that the message came with."
+        },
+        {
+          "id": "hand-over",
+          "name": "Hand a conversation over to a person",
+          "help": "No workflow answers there any more until you give it back. You find it under Conversations.",
+          "words": "escalate escalation human person colleague takeover stop bot complaint urgent",
+          "fields": [
+            {
+              "name": "conversation",
+              "label": "Conversation",
+              "help": "Usually the one whose message started the run.",
+              "required": true,
+              "default": "{{input.chatId}}",
+              "example": "{{input.chatId}}"
+            },
+            {
+              "name": "reason",
+              "label": "Why",
+              "help": "Only you see it.",
+              "type": "long",
+              "example": "Wants a refund for an order that is broken."
+            }
+          ],
+          "results": { "name": "name", "conversation": "conversation" },
+          "again": { "by": "same" },
+          "needs": "Nothing. It only changes Orchevia."
+        },
+        {
+          "id": "read-conversation",
+          "name": "Read a conversation",
+          "help": "What was written there before, the oldest message first.",
+          "words": "history context earlier messages transcript",
+          "reads": true,
+          "fields": [
+            {
+              "name": "conversation",
+              "label": "Conversation",
+              "help": "Usually the one whose message started the run.",
+              "required": true,
+              "default": "{{input.chatId}}",
+              "example": "{{input.chatId}}"
+            }
+          ],
+          "list": ".",
+          "results": { "name": "name", "date": "date", "message": "message" },
+          "needs": "Nothing. It reads what Orchevia keeps."
+        },
+        {
+          "id": "list-conversations",
+          "name": "List conversations",
+          "help": "Everybody who wrote to you, the newest first. Those who wait for a person come before all others.",
+          "words": "chats open waiting people customers overview report",
+          "reads": true,
+          "fields": [
+            {
+              "name": "state",
+              "label": "Which ones",
+              "type": "choice",
+              "default": "all",
+              "example": "person",
+              "choices": [
+                { "value": "all", "label": "All" },
+                { "value": "person", "label": "Those that wait for a person" },
+                { "value": "open", "label": "Those that workflows answer" }
+              ]
+            }
+          ],
+          "list": ".",
+          "results": {
+            "name": "name",
+            "kind": "kind",
+            "date": "date",
+            "state": "state",
+            "message": "message",
+            "conversation": "conversation"
+          },
+          "needs": "Nothing. It reads what Orchevia keeps."
+        }
+      ]
+    },
+    {
+      "id": "slack",
+      "name": "Slack",
+      "about": "Messages in channels, threads and private chats.",
+      "words": "chat team messages channel thread dm bot workspace",
+      "docs": "https://docs.slack.dev/app-manifests/",
+      "signIn": {
+        "kind": "bearer",
+        "keyLabel": "Bot User OAuth Token",
+        "steps": [
+          "Open Slack with the button below and choose your workspace. The app is filled in already, so choose Next and Create.",
+          "Choose Install to Workspace and allow it.",
+          "Open OAuth & Permissions and copy the Bot User OAuth Token. It starts with xoxb-.",
+          "In Slack, write /invite @Orchevia in every channel that it should read. Private messages need nothing more."
+        ],
+        "link": "https://api.slack.com/apps?new_app=1&manifest_json=%7B%22display_information%22%3A%7B%22name%22%3A%22Orchevia%22%2C%22description%22%3A%22Reads%20and%20answers%20messages%20with%20your%20own%20workflows%22%2C%22background_color%22%3A%22%231f2937%22%7D%2C%22features%22%3A%7B%22app_home%22%3A%7B%22home_tab_enabled%22%3Afalse%2C%22messages_tab_enabled%22%3Atrue%2C%22messages_tab_read_only_enabled%22%3Afalse%7D%2C%22bot_user%22%3A%7B%22display_name%22%3A%22Orchevia%22%2C%22always_online%22%3Afalse%7D%7D%2C%22oauth_config%22%3A%7B%22scopes%22%3A%7B%22bot%22%3A%5B%22channels%3Ahistory%22%2C%22channels%3Aread%22%2C%22chat%3Awrite%22%2C%22files%3Aread%22%2C%22files%3Awrite%22%2C%22groups%3Ahistory%22%2C%22groups%3Aread%22%2C%22im%3Ahistory%22%2C%22im%3Aread%22%2C%22mpim%3Ahistory%22%2C%22mpim%3Aread%22%2C%22users%3Aread%22%5D%7D%7D%2C%22settings%22%3A%7B%22org_deploy_enabled%22%3Afalse%2C%22socket_mode_enabled%22%3Afalse%2C%22token_rotation_enabled%22%3Afalse%7D%7D",
+        "note": "A workspace that does not pay Slack can have ten apps. This is one of them."
+      },
+      "base": "https://slack.com/api",
+      "hosts": ["slack.com"],
+      "wire": "chat",
+      "says": ["error"],
+      "actions": [
+        {
+          "id": "send-message",
+          "name": "Send a message",
+          "help": "Writes to a person or a channel, without a message of theirs before it in the run.",
+          "words": "text notify tell chat dm answer reply",
+          "fields": [
+            {
+              "name": "to",
+              "label": "Channel or person",
+              "help": "A channel that the bot is in, or somebody who wrote to it before.",
+              "required": true,
+              "example": "#orders"
+            },
+            {
+              "name": "text",
+              "label": "Message",
+              "help": "A long text goes out as several messages.",
+              "type": "long",
+              "required": true,
+              "example": "Your order is ready. You can pick it up today until 18:00."
+            },
+            {
+              "name": "file",
+              "label": "File",
+              "help": "Leave it empty to send only the text.",
+              "type": "file",
+              "example": "/home/me/price-list.pdf"
+            }
+          ],
+          "results": { "id": "id", "name": "name", "conversation": "conversation" },
+          "again": { "by": "ask", "where": "the channel in Slack" },
+          "needs": "The app may write messages (chat:write) and files (files:write).",
+          "docs": "https://docs.slack.dev/reference/methods/chat.postMessage"
+        },
+        {
+          "id": "list-conversations",
+          "name": "List conversations",
+          "help": "The conversations of this connection that Orchevia keeps on this computer, the newest first.",
+          "words": "chats people channels customers who wrote",
+          "reads": true,
+          "fields": [],
+          "list": ".",
+          "results": {
+            "name": "name",
+            "date": "date",
+            "state": "state",
+            "message": "message",
+            "conversation": "conversation"
+          },
+          "needs": "Nothing. It reads what Orchevia keeps.",
+          "docs": "https://docs.slack.dev/reference/methods/conversations.history"
+        }
+      ]
+    },
+    {
+      "id": "whatsapp",
+      "name": "WhatsApp Business",
+      "about": "Messages with your customers, straight from Meta.",
+      "words": "chat messages meta facebook phone customer service whatsapp cloud api",
+      "docs": "https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started",
+      "signIn": {
+        "kind": "bearer",
+        "keyLabel": "Access token",
+        "steps": [
+          "Open the apps of Meta with the button below. Create an app and choose the use case for WhatsApp.",
+          "Under WhatsApp and API Setup, copy the phone number ID and the WhatsApp Business Account ID.",
+          "In the business settings of Meta, open System users and add one with access to the app and to the WhatsApp account. Generate a token that never expires, with whatsapp_business_messaging and whatsapp_business_management.",
+          "Under App settings and Basic, copy the app secret."
+        ],
+        "second": {
+          "label": "App secret",
+          "help": "With it Orchevia checks that every message really comes from Meta."
+        },
+        "link": "https://developers.facebook.com/apps/",
+        "note": "Meta brings messages only to a public address, so this needs your free receiver. The number must not be in use in the WhatsApp app at the same time, unless Meta connected both. Meta gives 1,000 answers a month for free, then it can charge you for each."
+      },
+      "settings": [
+        {
+          "name": "number",
+          "label": "Phone number ID",
+          "help": "Not the phone number itself. It stands below it in the Meta app.",
+          "required": true,
+          "example": "106540352242922"
+        },
+        {
+          "name": "business",
+          "label": "WhatsApp Business Account ID",
+          "help": "It stands beside the phone number ID. Orchevia asks Meta to bring the messages of this account.",
+          "required": true,
+          "example": "102290129340398"
+        }
+      ],
+      "base": "https://graph.facebook.com/v27.0",
+      "hosts": ["graph.facebook.com", "lookaside.fbsbx.com"],
+      "wire": "chat",
+      "says": ["error/message"],
+      "actions": [
+        {
+          "id": "send-message",
+          "name": "Send a message",
+          "help": "Writes to a person or a channel, without a message of theirs before it in the run.",
+          "words": "text notify tell chat dm answer reply",
+          "fields": [
+            {
+              "name": "to",
+              "label": "Customer",
+              "help": "Somebody who wrote to you in the last 24 hours: the name or the phone number.",
+              "required": true,
+              "example": "+32 470 12 34 56"
+            },
+            {
+              "name": "text",
+              "label": "Message",
+              "help": "A long text goes out as several messages.",
+              "type": "long",
+              "required": true,
+              "example": "Your order is ready. You can pick it up today until 18:00."
+            },
+            {
+              "name": "file",
+              "label": "File",
+              "help": "Leave it empty to send only the text.",
+              "type": "file",
+              "example": "/home/me/price-list.pdf"
+            }
+          ],
+          "results": { "id": "id", "name": "name", "conversation": "conversation" },
+          "again": { "by": "ask", "where": "the chat in WhatsApp" },
+          "needs": "The token may send messages (whatsapp_business_messaging).",
+          "docs": "https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages",
+          "note": "WhatsApp takes a free text only within 24 hours after the last message of the customer."
+        },
+        {
+          "id": "send-template",
+          "name": "Send an approved template",
+          "help": "A message that Meta approved before. It can go out at any time.",
+          "words": "template reminder order confirmation marketing 24 hours",
+          "careful": "Meta charges most of these messages to you. Send them only to people who agreed to it.",
+          "fields": [
+            {
+              "name": "to",
+              "label": "Customer",
+              "help": "The phone number with the code of the country.",
+              "required": true,
+              "example": "+32 470 12 34 56"
+            },
+            {
+              "name": "template",
+              "label": "Name of the template",
+              "help": "As it stands in the WhatsApp Manager.",
+              "required": true,
+              "example": "appointment_reminder"
+            },
+            {
+              "name": "language",
+              "label": "Language of the template",
+              "help": "The code that stands beside it in the WhatsApp Manager.",
+              "required": true,
+              "default": "en",
+              "example": "nl"
+            },
+            {
+              "name": "values",
+              "label": "Values for its places",
+              "help": "One on each line, in the order of {{1}}, {{2}} and so on.",
+              "type": "long",
+              "example": "Anna\n14:30"
+            }
+          ],
+          "results": { "id": "id", "conversation": "conversation" },
+          "again": { "by": "ask", "where": "the chat in WhatsApp" },
+          "needs": "The token may send messages (whatsapp_business_messaging).",
+          "docs": "https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/overview"
+        },
+        {
+          "id": "list-conversations",
+          "name": "List conversations",
+          "help": "The conversations of this connection that Orchevia keeps on this computer, the newest first.",
+          "words": "chats people channels customers who wrote",
+          "reads": true,
+          "fields": [],
+          "list": ".",
+          "results": {
+            "name": "name",
+            "date": "date",
+            "state": "state",
+            "message": "message",
+            "conversation": "conversation"
+          },
+          "needs": "Nothing. It reads what Orchevia keeps.",
+          "docs": "https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/overview"
+        }
+      ]
+    },
+    {
+      "id": "whatsapp-twilio",
+      "name": "WhatsApp with Twilio",
+      "about": "WhatsApp without a public address, for a small price per message.",
+      "words": "chat messages phone customer service whatsapp twilio sms",
+      "docs": "https://www.twilio.com/docs/whatsapp/self-sign-up",
+      "signIn": {
+        "kind": "basic",
+        "user": "{settings.sid}",
+        "keyLabel": "Auth token or API key secret",
+        "steps": [
+          "Open Twilio with the button below. The Account SID stands on the first page.",
+          "Choose Messaging, then Senders and WhatsApp senders, and connect your number. To try it first, use Messaging, Try it out and the WhatsApp sandbox.",
+          "Copy the Auth token from the first page. Safer: make an API key under Account and API keys, and fill in both its SID and its secret."
+        ],
+        "link": "https://console.twilio.com/",
+        "note": "Twilio asks 0.005 US dollars for each message, and what Meta charges comes on top. Your computer fetches the messages itself, so no receiver is needed."
+      },
+      "settings": [
+        {
+          "name": "sid",
+          "label": "Account SID",
+          "help": "It starts with AC.",
+          "required": true,
+          "example": "AC00000000000000000000000000000000"
+        },
+        {
+          "name": "number",
+          "label": "Your WhatsApp number",
+          "help": "With the code of the country. The sandbox has +1 415 523 8886.",
+          "required": true,
+          "example": "+14155238886"
+        },
+        {
+          "name": "keySid",
+          "label": "SID of the API key",
+          "help": "Only when you paste the secret of an API key. It starts with SK.",
+          "example": "SK00000000000000000000000000000000"
+        }
+      ],
+      "base": "https://api.twilio.com",
+      "hosts": ["api.twilio.com"],
+      "wire": "chat",
+      "says": ["message"],
+      "actions": [
+        {
+          "id": "send-message",
+          "name": "Send a message",
+          "help": "Writes to a person or a channel, without a message of theirs before it in the run.",
+          "words": "text notify tell chat dm answer reply",
+          "fields": [
+            {
+              "name": "to",
+              "label": "Customer",
+              "help": "Somebody who wrote to you in the last 24 hours: the name or the phone number.",
+              "required": true,
+              "example": "+32 470 12 34 56"
+            },
+            {
+              "name": "text",
+              "label": "Message",
+              "help": "A long text goes out as several messages.",
+              "type": "long",
+              "required": true,
+              "example": "Your order is ready. You can pick it up today until 18:00."
+            }
+          ],
+          "results": { "id": "id", "name": "name", "conversation": "conversation" },
+          "again": { "by": "ask", "where": "the message log in Twilio" },
+          "needs": "The key may send and read messages.",
+          "docs": "https://www.twilio.com/docs/messaging/api/message-resource",
+          "note": "WhatsApp takes a free text only within 24 hours after the last message of the customer."
+        },
+        {
+          "id": "send-template",
+          "name": "Send an approved template",
+          "help": "A message that Meta approved before. It can go out at any time.",
+          "words": "template reminder order confirmation marketing 24 hours",
+          "careful": "Meta and Twilio charge these messages to you. Send them only to people who agreed to it.",
+          "fields": [
+            {
+              "name": "to",
+              "label": "Customer",
+              "help": "The phone number with the code of the country.",
+              "required": true,
+              "example": "+32 470 12 34 56"
+            },
+            {
+              "name": "template",
+              "label": "Content SID of the template",
+              "help": "You find it in Twilio under Content Template Builder. It starts with HX.",
+              "required": true,
+              "example": "HX00000000000000000000000000000000"
+            },
+            {
+              "name": "values",
+              "label": "Values for its places",
+              "help": "One on each line, in the order of {{1}}, {{2}} and so on.",
+              "type": "long",
+              "example": "Anna\n14:30"
+            }
+          ],
+          "results": { "id": "id", "conversation": "conversation" },
+          "again": { "by": "ask", "where": "the message log in Twilio" },
+          "needs": "The key may send and read messages.",
+          "docs": "https://www.twilio.com/docs/content"
+        },
+        {
+          "id": "list-conversations",
+          "name": "List conversations",
+          "help": "The conversations of this connection that Orchevia keeps on this computer, the newest first.",
+          "words": "chats people channels customers who wrote",
+          "reads": true,
+          "fields": [],
+          "list": ".",
+          "results": {
+            "name": "name",
+            "date": "date",
+            "state": "state",
+            "message": "message",
+            "conversation": "conversation"
+          },
+          "needs": "Nothing. It reads what Orchevia keeps.",
+          "docs": "https://www.twilio.com/docs/messaging/api/message-resource"
+        }
+      ]
+    },
+    {
+      "id": "telegram",
+      "name": "Telegram",
+      "about": "Messages to your own bot, from people and groups.",
+      "words": "chat messages bot botfather group",
+      "docs": "https://core.telegram.org/bots#how-do-i-create-a-bot",
+      "signIn": {
+        "kind": "bearer",
+        "keyLabel": "Bot token",
+        "steps": [
+          "Open BotFather with the button below and send /newbot.",
+          "Give your bot a name that people see, and a user name that ends with bot.",
+          "Copy the token that BotFather sends you."
+        ],
+        "link": "https://t.me/BotFather",
+        "note": "People write to the bot first, then it can answer. Share its address, such as t.me/your_shop_bot. Use a bot that no other program reads."
+      },
+      "base": "https://api.telegram.org",
+      "hosts": ["api.telegram.org"],
+      "wire": "chat",
+      "says": ["description"],
+      "actions": [
+        {
+          "id": "send-message",
+          "name": "Send a message",
+          "help": "Writes to a person or a channel, without a message of theirs before it in the run.",
+          "words": "text notify tell chat dm answer reply",
+          "fields": [
+            {
+              "name": "to",
+              "label": "Person or group",
+              "help": "Somebody who wrote to the bot before: the name or the number of the chat. For a channel of your own, @ and its name.",
+              "required": true,
+              "example": "Anna Peeters"
+            },
+            {
+              "name": "text",
+              "label": "Message",
+              "help": "A long text goes out as several messages.",
+              "type": "long",
+              "required": true,
+              "example": "Your order is ready. You can pick it up today until 18:00."
+            },
+            {
+              "name": "file",
+              "label": "File",
+              "help": "Leave it empty to send only the text.",
+              "type": "file",
+              "example": "/home/me/price-list.pdf"
+            }
+          ],
+          "results": { "id": "id", "name": "name", "conversation": "conversation" },
+          "again": { "by": "ask", "where": "the chat in Telegram" },
+          "needs": "Any bot token can do this.",
+          "docs": "https://core.telegram.org/bots/api#sendmessage"
+        },
+        {
+          "id": "list-conversations",
+          "name": "List conversations",
+          "help": "The conversations of this connection that Orchevia keeps on this computer, the newest first.",
+          "words": "chats people channels customers who wrote",
+          "reads": true,
+          "fields": [],
+          "list": ".",
+          "results": {
+            "name": "name",
+            "date": "date",
+            "state": "state",
+            "message": "message",
+            "conversation": "conversation"
+          },
+          "needs": "Nothing. It reads what Orchevia keeps.",
+          "docs": "https://core.telegram.org/bots/api#getupdates"
+        }
+      ]
+    },
+    {
+      "id": "discord",
+      "name": "Discord",
+      "about": "Messages in your server and in private.",
+      "words": "chat messages bot server community channel thread",
+      "docs": "https://docs.discord.com/developers/quick-start/getting-started",
+      "signIn": {
+        "kind": "bearer",
+        "keyLabel": "Bot token",
+        "steps": [
+          "Open the apps of Discord with the button below and choose New Application.",
+          "Open Bot and turn on Message Content Intent. Without it the bot only reads messages that name it, and private ones.",
+          "Choose Reset Token and copy the token. Discord shows it only this time.",
+          "After you save, Orchevia shows a link that adds the bot to your server."
+        ],
+        "link": "https://discord.com/developers/applications"
+      },
+      "base": "https://discord.com/api/v10",
+      "hosts": ["discord.com", "discord.gg", "discordapp.com"],
+      "wire": "chat",
+      "says": ["message"],
+      "actions": [
+        {
+          "id": "send-message",
+          "name": "Send a message",
+          "help": "Writes to a person or a channel, without a message of theirs before it in the run.",
+          "words": "text notify tell chat dm answer reply",
+          "fields": [
+            {
+              "name": "to",
+              "label": "Channel or person",
+              "help": "A channel that the bot can see, or somebody who wrote to it before.",
+              "required": true,
+              "example": "#support"
+            },
+            {
+              "name": "text",
+              "label": "Message",
+              "help": "A long text goes out as several messages.",
+              "type": "long",
+              "required": true,
+              "example": "Your order is ready. You can pick it up today until 18:00."
+            },
+            {
+              "name": "file",
+              "label": "File",
+              "help": "Leave it empty to send only the text.",
+              "type": "file",
+              "example": "/home/me/price-list.pdf"
+            }
+          ],
+          "results": { "id": "id", "name": "name", "conversation": "conversation" },
+          "again": { "by": "ask", "where": "the channel in Discord" },
+          "needs": "The bot may see the channel and send messages there.",
+          "docs": "https://docs.discord.com/developers/resources/message#create-message"
+        },
+        {
+          "id": "list-conversations",
+          "name": "List conversations",
+          "help": "The conversations of this connection that Orchevia keeps on this computer, the newest first.",
+          "words": "chats people channels customers who wrote",
+          "reads": true,
+          "fields": [],
+          "list": ".",
+          "results": {
+            "name": "name",
+            "date": "date",
+            "state": "state",
+            "message": "message",
+            "conversation": "conversation"
+          },
+          "needs": "Nothing. It reads what Orchevia keeps.",
+          "docs": "https://docs.discord.com/developers/resources/message"
+        }
+      ]
+    },
+    {
+      "id": "teams",
+      "name": "Microsoft Teams",
+      "about": "Messages from colleagues and guests to your own bot.",
+      "words": "chat messages microsoft office 365 team channel bot",
+      "docs": "https://learn.microsoft.com/microsoftteams/platform/concepts/build-and-test/teams-developer-portal",
+      "signIn": {
+        "kind": "bearer",
+        "keyLabel": "Client secret",
+        "steps": [
+          "Open the Developer Portal of Teams with the button below and sign in with your work account.",
+          "Under Tools, open Bot management and choose New Bot. Give it a name and copy the bot ID.",
+          "Open Client secrets, add one and copy it at once.",
+          "Under Apps, make a new app and add this bot under App features. Choose Preview in Teams to try it. An admin may have to allow apps of your own."
+        ],
+        "link": "https://dev.teams.microsoft.com/tools",
+        "note": "Microsoft brings messages only to a public address, so this needs your free receiver. In channels and group chats, people have to name the bot with @. Files go through Teams itself, not through the bot."
+      },
+      "settings": [
+        {
+          "name": "bot",
+          "label": "Bot ID",
+          "help": "Also called Microsoft App ID.",
+          "required": true,
+          "example": "2b8f1c1e-4b0a-4f7e-9c0d-3a5f6e7d8c9b"
+        },
+        {
+          "name": "tenant",
+          "label": "Directory ID of your organisation",
+          "help": "Leave it empty to take the organisation of the first message.",
+          "example": "8d1c2f3a-5b6e-4c7d-8e9f-0a1b2c3d4e5f"
+        }
+      ],
+      "base": "https://smba.trafficmanager.net/teams",
+      "hosts": [
+        "smba.trafficmanager.net",
+        "login.microsoftonline.com",
+        "login.botframework.com",
+        "*.teams.microsoft.com"
+      ],
+      "wire": "chat",
+      "says": ["error/message"],
+      "actions": [
+        {
+          "id": "send-message",
+          "name": "Send a message",
+          "help": "Writes to a person or a channel, without a message of theirs before it in the run.",
+          "words": "text notify tell chat dm answer reply",
+          "fields": [
+            {
+              "name": "to",
+              "label": "Conversation",
+              "help": "Somebody who wrote to the bot before, or a channel in which it was named.",
+              "required": true,
+              "example": "Anna Peeters"
+            },
+            {
+              "name": "text",
+              "label": "Message",
+              "help": "A long text goes out as several messages.",
+              "type": "long",
+              "required": true,
+              "example": "Your order is ready. You can pick it up today until 18:00."
+            }
+          ],
+          "results": { "id": "id", "name": "name", "conversation": "conversation" },
+          "again": { "by": "ask", "where": "the chat in Teams" },
+          "needs": "The bot is in this chat or team.",
+          "docs": "https://learn.microsoft.com/azure/bot-service/rest-api/bot-framework-rest-connector-send-and-receive-messages"
+        },
+        {
+          "id": "list-conversations",
+          "name": "List conversations",
+          "help": "The conversations of this connection that Orchevia keeps on this computer, the newest first.",
+          "words": "chats people channels customers who wrote",
+          "reads": true,
+          "fields": [],
+          "list": ".",
+          "results": {
+            "name": "name",
+            "date": "date",
+            "state": "state",
+            "message": "message",
+            "conversation": "conversation"
+          },
+          "needs": "Nothing. It reads what Orchevia keeps.",
+          "docs": "https://learn.microsoft.com/azure/bot-service/rest-api/bot-framework-rest-connector-send-and-receive-messages"
         }
       ]
     }

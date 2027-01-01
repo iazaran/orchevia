@@ -335,7 +335,7 @@ fn turned_away(line: &Line, status: u16, text: &str) -> Trouble {
                 Some(_) => {
                     format!("{name} did not accept the key. Check it in Settings under Keys.")
                 }
-                None => format!("{name} needs a key. Choose one in Settings under AI agents."),
+                None => format!("{name} needs a key. Choose one in Settings under Your AIs."),
             };
             Trouble::NoAnswer(Why::NoKey, quote(problem))
         }
@@ -344,7 +344,7 @@ fn turned_away(line: &Line, status: u16, text: &str) -> Trouble {
             quote(format!("There is no credit left with {name}.")),
         ),
         404 | 405 => Trouble::Untouched(quote(format!(
-            "There is no agent at this address of {name}. Check it in Settings under AI agents."
+            "There is no agent at this address of {name}. Check it in Settings under Your AIs."
         ))),
         503 if line.acts => Trouble::Unsure(quote(format!(
             "{name} did not take the task or could not finish it (503). It may have done a part of the work: look there before you run this step again."
@@ -708,7 +708,7 @@ async fn a2a(
     // Its owner can send it elsewhere at any time. The person decides that.
     if connection.sends_to.as_deref().map(str::trim) != Some(way.host.as_str()) {
         return Err(Trouble::Untouched(format!(
-            "This agent now takes its messages at {}. Look it up again in Settings under AI agents to agree to that.",
+            "This agent now takes its messages at {}. Look it up again in Settings under Your AIs to agree to that.",
             way.host
         )));
     }

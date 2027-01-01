@@ -44,7 +44,7 @@ fn exec_argument(text: &str) -> String {
 
 fn desktop_entry(exe: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Orchevia\nComment=Keeps your schedules and watchers running\nExec={} {BACKGROUND_ARG}\nIcon=orchevia\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName=Orchevia\nComment=Keeps your automations running\nExec={} {BACKGROUND_ARG}\nIcon=orchevia\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
         exec_argument(exe)
     )
 }

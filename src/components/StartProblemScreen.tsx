@@ -75,7 +75,7 @@ export function StartProblemScreen({
     if (backup === null) return;
     const ok = await confirmDialog({
       title: 'Go back to this copy?',
-      message: `${describeBackup(backup)} Work that is newer than this copy is not in it. Orchevia keeps the file that it could not open, then restarts. Schedules and watchers start switched off.`,
+      message: `${describeBackup(backup)} Work that is newer than this copy is not in it. Orchevia keeps the file that it could not open, then restarts. Automations start switched off.`,
       confirmLabel: 'Go back and restart',
     });
     if (ok) await backend.restoreBackup();

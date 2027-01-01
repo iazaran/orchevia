@@ -17,6 +17,7 @@ use std::collections::HashMap;
 
 mod business;
 mod everyday;
+mod messages;
 pub mod samples;
 mod secrets;
 mod sources;
@@ -291,7 +292,7 @@ pub fn import_developer_template(
         {
             node.config.agent_profile_id = None;
         } else {
-            return Err(format!("The AI '{id}' is not there. Add it in Settings → AI agents, or give the step a kind of work (agentRole)."));
+            return Err(format!("The AI '{id}' is not there. Add it in Settings → Your AIs, or give the step a kind of work (agentRole)."));
         }
     }
     if workflow.nodes.is_empty() {
@@ -569,6 +570,7 @@ fn severity_gate(id: &str, y: f64, reviewers: &[&str]) -> Node {
                             left: format!("node.{reviewer}.severity"),
                             op: ConditionOp::Contains,
                             right: level.into(),
+                            variable: false,
                         })
                     })
                     .collect(),
@@ -689,6 +691,7 @@ pub fn builtin_templates() -> Vec<Template> {
     ];
     all.extend(everyday::all());
     all.extend(business::all());
+    all.extend(messages::all());
     for template in &mut all {
         crate::engine::mark_exact(&mut template.workflow, |_| true);
         let samples = samples::of(&template.id);
@@ -746,6 +749,7 @@ fn motif(ai: bool) -> Template {
                         left: "node.activity.output".into(),
                         op: ConditionOp::Contains,
                         right: crate::motif::READY.into(),
+                        variable: false,
                     }],
                 }),
                 ..Default::default()
@@ -2851,7 +2855,7 @@ fn address_feedback() -> Template {
         "watch-feedback",
         "Address Review Feedback",
         "review",
-        "Check out a PR → address its review feedback → test → re-review, with up to two fix rounds. A feedback watcher can run it with the PR number. Leaves the change uncommitted for you.",
+        "Check out a PR → address its review feedback → test → re-review, with up to two fix rounds. An automation can run it with the PR number when feedback arrives. Leaves the change uncommitted for you.",
         vec![pr_input(), test_input()],
         vec![
             start(),
@@ -3661,6 +3665,8 @@ done
                 ("mailSubject", "Booking 12/2026"),
                 ("mailText", "We arrive on Friday."),
                 ("mailFiles", "[]"),
+                ("chatFrom", "Ana Lind"),
+                ("chatText", "How long does a repair take?"),
                 ("place", "Check-in from 3 pm"),
                 ("filePath", data_file.as_str()),
                 ("fileNames", "it's new.txt"),
@@ -4680,7 +4686,7 @@ done
                 template.id
             );
         }
-        assert_eq!(builtin_templates().len(), 70);
+        assert_eq!(builtin_templates().len(), 73);
     }
 
     #[test]

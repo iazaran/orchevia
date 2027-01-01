@@ -4,6 +4,75 @@ All notable changes are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2027-01-01
+
+### Added
+
+- **Build with AI** is the new name for drafting a whole workflow, and it has its own amber and pink button on Home, in Workflows and in Templates. Describe your work in your own words. Your AI builds the steps, and you check them before anything runs. It is there in Simple and in Advanced.
+- **Two-way messages** with Slack, WhatsApp, Telegram, Discord and Microsoft Teams. Connect a service in **Settings → Apps → Messages**, and a message of a customer starts a workflow. The answer goes back into the same chat or thread, with a file if you like.
+  - The new page **Conversations** has every conversation with its history. Answer there yourself, hand a conversation over to you and give it back to the workflow. It is in the menu once you use messages, and on a phone in the bar at the bottom. Whoever waits for you is also on Home under **Needs you**, until you answered.
+  - Three ready workflows: **Answer Customer Messages**, **Requests from Messages into a Table** and **Reply When We Are Closed**. The first one shows you each answer before it goes out, until you let it answer by itself. Everything that your facts do not say, complaints and refunds come to you.
+  - **Build with AI** understands "when a customer writes on WhatsApp, answer from our price list".
+  - Slack, Telegram, Discord and WhatsApp with Twilio need no public address. WhatsApp straight from Meta and Teams send messages to an address on the internet. Orchevia sets up a small receiver for them in your own free Cloudflare account.
+  - Messages that came while the computer was off are fetched when it is back. Each message starts one run, also after a crash. Messages of bots start nothing, and after 12 automatic answers within an hour a person takes over.
+  - **Run again** on such a run works with an example conversation, so a customer never gets the same answer twice.
+  - This was tested with local stand-ins for the services, not with real accounts. Look at the first messages yourself.
+- `{{run.time}}` and `{{run.weekday}}` are the time and the day on which a run started, and a condition can compare with an answer from the start form, such as `{{input.closes}}`: tick **Take the value of …** below the field. So a workflow can act outside your opening hours. Conditions that compare with written words mean the same as before.
+- No idea what to write? **Help me describe it** shows ideas for your kind of work and sentences to add, such as "Ask me before you send anything".
+- **When does it start?** follows your words: "every Monday at 9" or "when an invoice arrives in a folder" is recognized, in all five languages. After the draft, **Set up the start** opens the automation already filled in. Nothing starts by itself before you save it there.
+- When the company behind a model stops it, Home and the AI itself say so, with the day and the source. Examples are Claude Opus 4.5 on 22 January 2027, and GPT-4o and GPT-4.1 in the OpenAI API on 14 January 2027. Where the company names one replacement, one click switches the AI to it. A step that fails because its model is gone says that too.
+- Twelve more app setups for AI steps: Dropbox, Fastmail, Cal.com, TickTick, Readwise, Tally, Mailchimp, Bitly, Qonto, Mollie, Semrush and Azure DevOps. That makes 144. They follow the documentation of each company and were not tried with a real account.
+- Is the answer to a task from Home almost right? Write below it what should be different, such as "shorter" or "in French", and choose **Do it again with this change**. The same AI gets your task, its files, this answer and your words, and gives a whole new answer in a run of its own. The first answer stays, and you can change the new one again. Only one change at a time works in the folder of a task. This was tested with stand-ins for the AI.
+- When something works differently for people who already use Orchevia, a bar at the top says so until you close it.
+- A finished run has **Run again**, with the answers from last time filled in, and **Change how it works**, which opens its workflow.
+- **Connect an AI** now opens one small window over the page where you are, and closes again when it is done. Nothing you wrote or chose is lost. Every place that used to say "Set up an AI", "Add an AI" or "Find an AI" uses these words now.
+- On the page of an assistant, **Connect mailbox**, **Choose the folder** and **Choose** show at once what a job still needs. Before, the mailbox was hidden under More.
+- Home names the assistants that already do what you write, beside your own workflows and templates.
+- The search in Templates also knows everyday words, in all five languages: "scan", "papers" or "invoices folder" finds **A Table from New Documents**.
+
+### Changed
+
+- Runs shows the whole answer to a task from Home, also a long one. Such a task no longer ends with a short summary of its own. For saved workflows and earlier runs, the Report shows the whole reply when the text above its Result heading has up to 1,500 characters. With more text it shows the short result, and **Open full report** has the rest.
+- **What is certain** in Runs is now called **Checks in this run**. When no check ran it is one closed line, and the button to share the checks is inside it.
+- **Draft a workflow** on Home and **Generate** in Workflows are now the same button, **Build with AI**.
+- While you describe your work, Orchevia suggests only templates and workflows that do the same work. Words such as "ask" or "page" alone bring up nothing any more.
+- Cursor's command-line tool is now Grok Build. The text beside it says so. A saved AI that uses it keeps working.
+- The Stripe setup for AI steps says which keys it takes. From 11 January 2027 the MCP server of Stripe refuses every key that is not an agent API key. If you connected it with another key, make an agent key or sign in through the browser before that day. Ready actions with Stripe keep their own key.
+- **Automations** is one list now, with one button, **+ New automation**. What used to be called a watcher is an automation too. An automation that waits for messages no longer shows when it "checks next", because it starts when a message comes.
+- **AI agents** in Settings is now **Your AIs**, like everywhere else in the app.
+- **Look for changes** is now **Compare with the files now**. It is not there when nothing can be compared. **Prepare a copy to share** is now **Share these checks…**.
+- A run that waits for you shows its question first, and the buttons for your answer stay in view while you read. What is known about the run stands below.
+- On a finished run, **Keep as an example** and **Add to memory** are in the menu with the three dots. On a phone, the buttons above Runs and the Inbox are in such a menu too, so that the list begins higher.
+- Runs without any run says where to begin.
+- Before a run starts, Orchevia says how many answers are missing, and takes you to them, instead of **Ready**. In Simple, **Dry run** is under **More ways to run**.
+- The search (Ctrl/⌘ + K) understands everyday words. "Dark", "mailbox" or "stop automation" lead to the right place, also inside Settings.
+- Messages no longer pile up in the corner. The newest one is there, a problem that it covers comes back after it, and what you have read goes away when you open another page or window. The note after a switch between Simple and Advanced is shorter and closes by itself.
+- On a phone, small signs such as the help mark, the plus between two steps and a row of a recent run answer to a finger beside them too.
+- **Usage & costs** begins with this month, the same days as on Home, and shows one amount. Without your plans, that is the API value under its own name. The other numbers are under **How this is counted**, which is open in Advanced.
+- In a wide window, the pages of Settings stand in a list at the side. General begins with the language and how Orchevia looks. The version, the updates and **Run setup again** are further down.
+- The number beside the Inbox also counts each run that waits for you. **Sent and changed** moved from the Inbox to Runs, because it is what your runs did. The Inbox is for what still needs you.
+- **Help** on each page points at more of its parts, also in Settings, on the map of a workflow and inside the menus of a phone. Its texts use the present names.
+- Quiet buttons have a visible border in the light theme, and numbers and symbols that were too pale there are easier to read.
+- **Let it repeat** is gone below a task that you gave to an assistant. It made a workflow that could never start. Let the jobs of an assistant repeat from its own page.
+- Home is shorter. Each thing stands there once: **Your shortcuts** is now part of **Your workflows**, and what is empty is left out while you begin. What waits for your answer stands above everything else, and "1 waiting for you" opens it.
+- The welcome screen asks one thing: what your work is. Simple or Advanced is a choice in the sidebar, as before.
+- **Try an example** in **Get set up** opens the example with made-up invoices at once. The amounts are written as in your language.
+- **Do it now** and **Try it with made-up examples** stay on the page of the assistant. Closing them brings you back to it.
+- The menu of a workflow has one entry for examples, **Examples and tests**. **Share with examples** is inside it. In Simple, **Samples…** is under **Show all**.
+- In a draft, the steps come before how long the AI took. A step that sends something without an AI is now described as "uses no AI. It sends or fetches something outside this computer".
+
+### Fixed
+
+- Closing **Build with AI** brings you back to the page where you opened it. On Home, your text is in the box again.
+- The setup of a template no longer has a dimmed button without a reason. It says what is missing and goes there.
+- The search box in Templates stays in its place while you type.
+- The fact check understands a price list. "A puncture costs 12 EUR" has a source when the same text also says what a repair costs, and a price that belongs to something else is now pointed out. "Open on Saturday" has a source when your opening hours say so.
+- A quoted message in a report looks like a quote, without a `>` sign before every line. A quote of one paragraph in a reply without other formatting keeps its signs, because logs have such lines too.
+- Bold names of files and commands in a report no longer show their stars.
+- A plain web address in a formatted report can be clicked. An address with a user name or a password stays text, also when the password is hidden.
+- When a prompt gives a file another name, such as "rename a.md to b.md", the old name is no longer listed as a missing file.
+- An **Edit Fields** node of n8n that keeps only some fields becomes a step of its own when the workflow ends with it. Before, the fields that it removed came back. A list step after it, such as Limit, now works on the fields that it kept. When Orchevia cannot do what the last node does, the report of the import says so.
+
 ## [1.4.3] - 2026-12-30
 
 ### Added

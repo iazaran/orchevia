@@ -245,9 +245,48 @@ function sameLimit(a: string, b: string): boolean {
   return a === b || (short(a) === short(b) && (a === short(a) || b === short(b)));
 }
 
-function compareDates(a: Value, b: Value): Match {
+const WEEKDAYS = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+
+/** Whether two prices are for the same thing, as far as their words say it: "a
+ * repair costs 35 EUR, a puncture costs 12 EUR". */
+const sameWords = (ours: Fact, theirs: Fact): boolean =>
+  theirs.words.some((word) => ours.words.includes(word));
+
+/** Whether the words of the text leave no doubt that it means `found`, which has
+ * its price, and not `other`, which has another one. "A basic haircut is 65 EUR"
+ * shares a word with "Deluxe haircut: 65 EUR", and more with "Basic haircut:
+ * 30 EUR". "A haircut is 65 EUR" can be either of them. */
+function clearly(ours: Fact, found: Fact, other: Fact): boolean {
+  const more = (words: string[], ...than: Fact[]): boolean =>
+    words.some((word) => than.every((fact) => !fact.words.includes(word)));
+  const own = ours.words.filter((word) => found.words.includes(word));
+  const same = ours.words.filter((word) => other.words.includes(word));
+  if (more(same, found)) return false;
+  // "Repair: 35 EUR", and "Repair of a wheel: 12 EUR" is another thing.
+  return (
+    more(own, other) ||
+    (!more(found.words, ours, other) && more(other.words, ours, found))
+  );
+}
+
+function compareDates(ours: Fact, theirs: Fact): Match {
+  const [a, b] = [ours.value, theirs.value];
   if (a.unsure === 'relative' || b.unsure === 'relative') {
-    return a.text === b.text ? unsure('relative') : 'skip';
+    if (a.text !== b.text) return 'skip';
+    // "Open on Saturday" is true in every week.
+    const weekly =
+      WEEKDAYS.includes(a.text) &&
+      ['opening', 'closing'].includes(ours.about.join()) &&
+      ours.about.join() === theirs.about.join();
+    return weekly ? 'same' : unsure('relative');
   }
   const days = (value: Value): string[] =>
     [[value.month, value.day], ...(value.other ? [value.other] : [])].map((day) =>
@@ -304,7 +343,7 @@ function compareValues(ours: Fact, theirs: Fact): Match {
   const [a, b] = [ours.value, theirs.value];
   switch (ours.base) {
     case 'date':
-      return compareDates(a, b);
+      return compareDates(ours, theirs);
     case 'time':
       return compareTimes(a, b);
     case 'price':
@@ -851,6 +890,9 @@ class Judge {
     const denies = fact.stance === 'no';
     let supporters: { index: number; named: boolean }[] = [];
     let rivals: { index: number; named: boolean }[] = [];
+    // Other values that speak against this one only when they are for the same
+    // thing.
+    const listed: { index: number; named: boolean }[] = [];
     const late: number[] = [];
     const doubts: { index: number; why: string }[] = [];
     const unknown: number[] = [];
@@ -893,6 +935,19 @@ class Judge {
           }
         } else if (same && level === 'partial') {
           doubts.push({ index, why: 'partly' });
+        } else if (
+          matched === 'differs' &&
+          level === 'partial' &&
+          fact.base === 'price' &&
+          other.base === 'price' &&
+          other.about.length === 0 &&
+          other.stance === 'yes' &&
+          (whose === 'theirs' || whose === 'everyone') &&
+          !seen.quoted &&
+          this.limited(fact, other) !== 'skip'
+        ) {
+          // "Repair: 35 EUR" counts for the repair of a bike too.
+          listed.push({ index, named: whose === 'theirs' });
         }
         continue;
       }
@@ -921,8 +976,9 @@ class Judge {
           if (why === '' && guaranteed && !other.promised) why = 'promise';
           if (why === '') supporters.push({ index, named });
           else doubts.push({ index, why });
-        } else if (opposes && certain && !seen.quoted && this.opposes(fact, seen)) {
-          if (ours) late.push(index);
+        } else if (opposes && certain && !seen.quoted) {
+          if (!this.opposes(fact, seen)) listed.push({ index, named });
+          else if (ours) late.push(index);
           else rivals.push({ index, named });
         }
         continue;
@@ -931,6 +987,34 @@ class Judge {
         const why = ours && other.stance !== 'asked' ? 'theirs' : other.stance;
         doubts.push({ index, why });
       }
+    }
+    // A price list: with the price of the thing itself at hand, the one of
+    // another thing says nothing about it.
+    const words = (index: number): Fact => this.entry(index).fact;
+    const isPriced = fact.base === 'price' && fact.about.join() !== 'total';
+    if (isPriced && supporters.length > 0) {
+      const found = supporters.map(({ index }) => words(index));
+      const isNamed = found.some((one) => sameWords(fact, one));
+      const isClear = (other: Fact): boolean =>
+        found.some((one) => clearly(fact, one, other));
+      rivals = rivals.filter(({ index }) => {
+        const other = words(index);
+        return (
+          fact.about.length > 0 ||
+          other.words.length === 0 ||
+          other.about.length > 0 ||
+          (sameWords(fact, other) ? !isClear(other) : !isNamed)
+        );
+      });
+      // "A haircut is 65 EUR", and the list has 65 EUR for something else.
+      rivals.push(
+        ...listed.filter(({ index }) => {
+          const other = words(index);
+          return (
+            !this.theirs(this.entry(index)) && sameWords(fact, other) && !isClear(other)
+          );
+        }),
+      );
     }
     // What stands under the name of the person counts more than what is true
     // for everybody.

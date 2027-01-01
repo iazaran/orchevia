@@ -30,6 +30,9 @@ export interface RunFiles {
   truncated: boolean;
   /** Named results that could not be verified when the run finished. */
   missing?: string[];
+  /** Where a task that is done once works. `null` when that folder is gone, and for
+   * every other run. An older computer does not say it. */
+  taskFolder?: string | null;
 }
 
 export interface RunFilePreview {
@@ -52,7 +55,165 @@ function declaredPath(name: string): boolean {
   return fileToken(name) || (name.length <= 1024 && /^[\p{L}\p{N}/._-]+$/u.test(name));
 }
 
+/** What `changedTask` in `repeated-work.ts` writes around the change and the earlier
+ * answer of a task that is done again (the same in `outputs.rs`). Nobody asked for the
+ * files that the answer names. A prompt that only has such tags of its own is read in
+ * full. */
+export const CHANGE_NOTE =
+  '\n\nYou did this task before. The person read your answer and wants this to be different:\n\n';
+export const ANSWER_NOTE = '\n\nYour answer so far:\n\n<earlier_answer>\n';
+export const ANSWER_END = '\n</earlier_answer>\n\nDo the task again with that change.';
+
+function withoutEarlierAnswer(prompt: string): string {
+  const change = prompt.indexOf(CHANGE_NOTE);
+  const from = change === -1 ? -1 : prompt.indexOf(ANSWER_NOTE, change);
+  const to = prompt.lastIndexOf(ANSWER_END);
+  return from === -1 || to <= from ? prompt : prompt.slice(0, from) + prompt.slice(to);
+}
+
+/** A word without the signs around it. */
+const bare = (token: string): string =>
+  token
+    .replace(/^['"`*,:;()]+|['"`*,:;()]+$/g, '')
+    .replace(/\.+$/, '')
+    .replace(/^['"`]+|['"`]+$/g, '');
+
+const extensionOf = (name: string): string =>
+  (/\.([a-z0-9]+)$/i.exec(name)?.[1] ?? '').toLowerCase();
+
+/** The word at a place of a text, and the place of its last part: a name in quotes is
+ * one word, also with spaces in it. */
+function tokenAt(words: readonly string[], at: number): [string, number] {
+  let token = words[at] ?? '';
+  const quote = token[0] ?? '';
+  if (/^['"`]$/.test(quote)) {
+    while (
+      !token.slice(1).includes(quote) &&
+      token.length < 1024 &&
+      at + 1 < words.length
+    ) {
+      at += 1;
+      token += ' ' + (words[at] ?? '');
+    }
+  }
+  return [token, at];
+}
+
+/** A file, and not a product, a version or "e.g.". */
+const namesFile = (name: string): boolean =>
+  fileToken(name) &&
+  !['next.js', 'node.js', 'e.g', 'i.e'].includes(name.toLowerCase()) &&
+  !/\.\d+$/.test(name);
+
+const NEGATIONS = ["don't", 'never', 'avoid', 'not', 'without', 'no'];
+
+/** All words of a sentence that only gives a file another name, or also says how long
+ * it should be. Next to any other word "it" can be something else, such as a chart or
+ * a summary. */
+const RENAMING = new Set(
+  (
+    'a and answer as be but call called can change could create document export file from ' +
+    "give i i'd in instead into it its just like longer make must name named new now of ok " +
+    'please put rename save shorter should simpler so store that the this to under want ' +
+    'would write you'
+  ).split(' '),
+);
+/** What can stand between "rename" or "instead of" and the name of a file. */
+const BEFORE_A_NAME = new Set('a and as file files from in into it or the to'.split(' '));
+
+/**
+ * "Save it as guide.md instead." and "Rename it to guide.md." give a file another
+ * name. Gives the names before: nobody misses a file there. It is as narrow as the
+ * rest, because a file that is taken for an old name is not missed any more. Either
+ * the sentence says which name goes ("rename a.md to b.md", "instead of a.md"), or it
+ * does nothing but give another name. Mirrors `renamed_paths` in `outputs.rs`, which
+ * also lists such a file when it is there. Nothing in the preview writes one.
+ */
+function replacedPaths(prompt: string, asked: readonly string[]): Set<string> {
+  const replaced = new Set<string>();
+  if (!/instead|rename|call it|name it/i.test(prompt)) return replaced;
+  let earlier: string[] = [];
+  for (const line of prompt.split('\n'))
+    for (const sentence of line.match(/(?=\S).*?(?:[.;!?](?=\s)|$)/g) ?? []) {
+      const parts = sentence.match(/\S+/g) ?? [];
+      const names: string[] = [];
+      for (let at = 0; at < parts.length; at += 1) {
+        const [token, last] = tokenAt(parts, at);
+        names.push(bare(token.replace(/[!?]+$/, '')));
+        at = last;
+      }
+      const words = names.map((name) => name.toLowerCase());
+      const has = (...any: string[]): boolean => words.some((word) => any.includes(word));
+      const wanted = destinations(sentence);
+      const isFile = (at: number): boolean => namesFile(names[at] ?? '');
+      const isOld = (name: string): boolean =>
+        earlier.includes(name) || (replaced.has(name) && !wanted.includes(name));
+      const fresh = names.filter((name, at) => isFile(at) && !isOld(name));
+      const name = fresh.at(-1) ?? '';
+      const only = words.every((word, at) => isFile(at) || RENAMING.has(word));
+      /** Whether "rename", "call it" or "instead of" leads to the name at a place. */
+      const ledBy = (at: number): 'rename' | 'instead' | null => {
+        for (let to = at - 1; to >= 0; to -= 1) {
+          const [before = '', word = ''] = [words[to - 1], words[to]];
+          if (word === 'rename' || (word === 'it' && ['call', 'name'].includes(before)))
+            return 'rename';
+          if (word === 'of' && before === 'instead') return 'instead';
+          if (!isFile(to) && !BEFORE_A_NAME.has(word)) return null;
+        }
+        return null;
+      };
+      const renames = ledBy(names.lastIndexOf(name)) === 'rename';
+      const goes = (old: string, at: number): boolean => {
+        if (!isFile(at) || !isOld(old)) return false;
+        if (words.slice(0, at).some((word) => NEGATIONS.includes(word))) return false;
+        const led = ledBy(at);
+        if (led === 'instead')
+          return only || renames || fresh.every((path) => wanted.includes(path));
+        return (
+          ['as', 'to'].includes(words[at + 1] ?? '') &&
+          (led === 'rename' || (only && has('instead')))
+        );
+      };
+      let before: string[] = [];
+      if (name !== '' && !has('if', 'unless', 'when', 'whenever', 'otherwise')) {
+        before = names.filter(goes);
+        const it =
+          only &&
+          names.filter((_, at) => isFile(at)).length === 1 &&
+          !words.some((word, at) => word === 'instead' && words[at + 1] === 'of') &&
+          (has('instead') ||
+            (renames &&
+              ['as', 'it', 'to'].includes(words[names.indexOf(name) - 1] ?? '')));
+        if (it) {
+          // “It” is one file: the last one of this kind. Every other one is still wanted.
+          const alike = earlier.filter((path) => extensionOf(path) === extensionOf(name));
+          if (alike.length > 0) before = alike.slice(-1);
+          else if (renames || wanted.length > 0) before = earlier.slice(-1);
+        }
+      }
+      if (before.length === 0) {
+        for (const path of wanted) replaced.delete(path);
+        earlier.push(
+          ...fresh.filter((path) => asked.includes(path) && !replaced.has(path)),
+        );
+        continue;
+      }
+      earlier = [...earlier.filter((path) => !before.includes(path)), ...fresh];
+      for (const path of before) replaced.add(path);
+      for (const path of fresh) replaced.delete(path);
+    }
+  return replaced;
+}
+
+/** The files that a prompt asks for. Without them something is missing. */
 export function requestedRunPaths(prompt: string): string[] {
+  const own = withoutEarlierAnswer(prompt);
+  const paths = destinations(own);
+  const replaced = replacedPaths(own, paths);
+  return paths.filter((path) => !replaced.has(path));
+}
+
+function destinations(prompt: string): string[] {
   const paths: string[] = [];
   let writing = false;
   let destination = false;
@@ -61,28 +222,15 @@ export function requestedRunPaths(prompt: string): string[] {
   let checking = false;
   const words = prompt.match(/\S+/g) ?? [];
   for (let i = 0; i < words.length; i += 1) {
-    let token = words[i] ?? '';
-    const quote = token[0] ?? '';
-    if (/^['"`]$/.test(quote)) {
-      while (
-        !token.slice(1).includes(quote) &&
-        token.length < 1024 &&
-        i + 1 < words.length
-      ) {
-        i += 1;
-        token += ' ' + (words[i] ?? '');
-      }
-    }
-    const name = token
-      .replace(/^['"`*,:;()]+|['"`*,:;()]+$/g, '')
-      .replace(/\.+$/, '')
-      .replace(/^['"`]+|['"`]+$/g, '');
+    const [token, last] = tokenAt(words, i);
+    i = last;
+    const name = bare(token);
     const word = name.toLowerCase();
     const sentenceEnd = /[.;!?]$/.test(token);
     if (word === 'if' || word === 'unless') {
       conditional ||= !checking;
       writing = false;
-    } else if (["don't", 'never', 'avoid', 'not', 'without', 'no'].includes(word)) {
+    } else if (NEGATIONS.includes(word)) {
       negated = true;
       writing = false;
     } else if (
@@ -133,13 +281,7 @@ export function requestedRunPaths(prompt: string): string[] {
     } else if (['as', 'named', 'to', 'into', 'called'].includes(word)) {
       destination = writing;
     } else if (!['and', 'then', 'only', 'file', 'files', 'a', 'the'].includes(word)) {
-      if (
-        writing &&
-        destination &&
-        fileToken(name) &&
-        !['next.js', 'node.js', 'e.g', 'i.e'].includes(word) &&
-        !/\.\d+$/.test(word)
-      ) {
+      if (writing && destination && namesFile(name)) {
         const suffix = words
           .slice(i + 1, i + 4)
           .join(' ')

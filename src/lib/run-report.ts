@@ -104,8 +104,8 @@ export function endOf(
 }
 
 /**
- * What a workflow's last AI step is asked to end with (v0.6.0), as the engine
- * appends it (`FINAL_RESULT_SECTION` in `prompt.rs`; the shared fixture
+ * What a workflow's last AI step is asked to end with (v0.6.0), unless it is a
+ * task that is done once, as the engine appends it (`FINAL_RESULT_SECTION` in `prompt.rs`; the shared fixture
  * `src/test/final-result.json` pins both).
  */
 export const FINAL_RESULT_SECTION =
@@ -178,11 +178,8 @@ function outputIsRead(workflow: Workflow, id: string): boolean {
 const RESULT_HEADING =
   /^#{1,3}[ \t]+(?:Result|R[ée]sultat|Resultaat|Ergebnis|Resultado)[ \t]*:?[ \t]*$/i;
 
-/**
- * The short result a final AI step ended its reply with: the text under its
- * last `## Result` heading, or null when it wrote none (or left it empty).
- */
-export function resultSection(text: string): string | null {
+/** The lines of a reply and the one with its last `## Result` heading, or -1. */
+function resultAt(text: string): { lines: string[]; last: number } {
   const lines = text.split(/\r?\n/);
   let last = -1;
   let fence: string | null = null;
@@ -196,12 +193,35 @@ export function resultSection(text: string): string | null {
     }
     if (fence === null && RESULT_HEADING.test(line)) last = index;
   });
+  return { lines, last };
+}
+
+/**
+ * The short result a final AI step ended its reply with: the text under its
+ * last `## Result` heading, or null when it wrote none (or left it empty).
+ */
+export function resultSection(text: string): string | null {
+  const { lines, last } = resultAt(text);
   if (last === -1) return null;
   const body = lines
     .slice(last + 1)
     .join('\n')
     .trim();
   return body === '' ? null : body;
+}
+
+/** A text above the short result that is not longer than this is shown with
+ * it: the message or the answer that somebody asked for. */
+export const SHORT_TEXT = 1_500;
+
+/**
+ * What the page of a run shows in place of the whole reply: its short result,
+ * or null when the whole reply is short enough to be read there.
+ */
+export function shortResult(text: string): string | null {
+  const { lines, last } = resultAt(text);
+  const above = lines.slice(0, Math.max(last, 0)).join('\n').trim();
+  return above !== '' && above.length <= SHORT_TEXT ? null : resultSection(text);
 }
 
 const VERDICT = /^(?:PASS|FAIL)$/i;

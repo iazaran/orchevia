@@ -431,6 +431,16 @@ import { mockFindServices, mockOpenService, mockServiceAction } from './mock-ser
 import { mockRegistryApps, type RegistryApp } from './app-registry';
 import { mockWebAnswer } from './mock-web';
 import { appAbout, MockBusiness, sampleAppValues } from './mock-business';
+import { MockChats, type Arriving } from './mock-chats';
+import {
+  CHATS_AT_ONCE,
+  type Chat,
+  type ChatLine,
+  type ChatRoom,
+  type ChatState,
+  type OpenedChat,
+  type ReceiverInfo,
+} from './chats';
 import {
   appResult,
   appVars,
@@ -663,7 +673,7 @@ import {
   parseBudget,
   type BudgetStatus,
 } from './budget';
-import { localDay, localMinute, type RunStamp } from './dashboard';
+import { localDay, localMinute, runMoment, type RunStamp } from './dashboard';
 import { AGAIN_SETTING, MAX_AGAIN_BYTES, readAgain } from './first-use';
 import { BY_HAND_SETTING, MAX_BY_HAND_BYTES, readByHand } from './time-back';
 import {
@@ -725,6 +735,10 @@ import {
   type WorkSignals,
 } from './personal';
 import { WHATS_NEW_SETTING } from './whats-new';
+import {
+  IMPORTANT_CHANGES_SETTING,
+  MAX_IMPORTANT_CHANGES_BYTES,
+} from './important-changes';
 import {
   emptyUsageSummary,
   parsePlans,
@@ -1327,6 +1341,38 @@ export interface Backend {
   cancelAppSignIn(): Promise<void>;
   /** Do a reading action once, to see what comes back. */
   tryAppAction(action: AppAction, vars: Record<string, string>): Promise<TriedAppAction>;
+  /** Conversations with customers, those that wait for the person first
+   * (v1.5.0). `find`: only those with these words in a name, the service or any
+   * message. */
+  listChats(most?: number, find?: string): Promise<Chat[]>;
+  /** One of them with its newest messages. Null: it is gone. */
+  openChat(id: string, most: number): Promise<OpenedChat | null>;
+  /** The person looked at it. `newest` is the newest message that the page
+   * showed: one that came meanwhile stays new. */
+  chatSeen(id: string, newest?: number): Promise<void>;
+  /** Answer by hand. The conversation then belongs to the person. */
+  answerChat(id: string, text: string, file: string | null): Promise<void>;
+  /** Take it over, or give it back to the workflows. Whether it changed. */
+  setChatState(id: string, answers: ChatState): Promise<boolean>;
+  deleteChat(id: string): Promise<boolean>;
+  /** Fetch a file that came with a message, and open it or show its folder. */
+  openChatFile(
+    id: string,
+    message: number,
+    place: number,
+    reveal: boolean,
+  ): Promise<void>;
+  /** How the collecting goes for each connection. */
+  chatLines(): Promise<ChatLine[]>;
+  /** The channels of a connection, for the choice in an automation. */
+  chatRooms(app: string, account: string): Promise<ChatRoom[]>;
+  /** Where Meta and Microsoft send messages to. Null: not set up. */
+  messageReceiver(): Promise<ReceiverInfo | null>;
+  /** The token is used once and kept nowhere. */
+  setUpMessageReceiver(token: string): Promise<ReceiverInfo>;
+  /** How many messages wait there. */
+  checkMessageReceiver(): Promise<number>;
+  removeMessageReceiver(): Promise<void>;
   /** Lists on websites that the person showed once (v1.2.0). */
   listWebsiteExports(): Promise<WebsiteExportInfo[]>;
   renameWebsiteExport(id: string, name: string): Promise<void>;
@@ -2525,6 +2571,50 @@ class TauriBackend implements Backend {
   tryAppAction(action: AppAction, vars: Record<string, string>): Promise<TriedAppAction> {
     return this.invoke('try_app_action', { action, vars });
   }
+  listChats(most?: number, find?: string): Promise<Chat[]> {
+    return this.invoke('list_chats', { most: most ?? null, find: find ?? null });
+  }
+  openChat(id: string, most: number): Promise<OpenedChat | null> {
+    return this.invoke('open_chat', { id, most });
+  }
+  chatSeen(id: string, newest?: number): Promise<void> {
+    return this.invoke('chat_seen', { id, newest: newest ?? null });
+  }
+  answerChat(id: string, text: string, file: string | null): Promise<void> {
+    return this.invoke('answer_chat', { id, text, file });
+  }
+  setChatState(id: string, answers: ChatState): Promise<boolean> {
+    return this.invoke('set_chat_state', { id, answers });
+  }
+  deleteChat(id: string): Promise<boolean> {
+    return this.invoke('delete_chat', { id });
+  }
+  openChatFile(
+    id: string,
+    message: number,
+    place: number,
+    reveal: boolean,
+  ): Promise<void> {
+    return this.invoke('open_chat_file', { id, message, place, reveal });
+  }
+  chatLines(): Promise<ChatLine[]> {
+    return this.invoke('chat_lines');
+  }
+  chatRooms(app: string, account: string): Promise<ChatRoom[]> {
+    return this.invoke('chat_rooms', { app, account });
+  }
+  messageReceiver(): Promise<ReceiverInfo | null> {
+    return this.invoke('message_receiver');
+  }
+  setUpMessageReceiver(token: string): Promise<ReceiverInfo> {
+    return this.invoke('set_up_message_receiver', { token });
+  }
+  checkMessageReceiver(): Promise<number> {
+    return this.invoke('check_message_receiver');
+  }
+  removeMessageReceiver(): Promise<void> {
+    return this.invoke('remove_message_receiver');
+  }
   listWebsiteExports(): Promise<WebsiteExportInfo[]> {
     return this.invoke('list_website_exports');
   }
@@ -2828,7 +2918,7 @@ function mockStepCommand(
 ): string {
   const vars: Record<string, string> = {
     'run.id': runId,
-    'run.date': day,
+    ...runMoment(Date.now(), day),
     'workflow.id': workflow.id,
     'workflow.name': workflow.name,
   };
@@ -3742,6 +3832,9 @@ class MockBackend implements Backend {
       runOptions.dryRun === true ? null : this.mockWorkspaceOf(wf.definition);
     if ((workspace !== null && !runOptions.rehearsal) || (motif && !runOptions.dryRun))
       this.ensureMockWorkspaceFree(workflowId, wf.definition.name);
+    const once = file?.path === '';
+    if (!runOptions.dryRun && !runOptions.rehearsal)
+      this.ensureMockTaskFolderFree(wf.definition, workspace ?? undefined, once);
     // A dry run simulates steps, so it neither reads nor adds to memory.
     let memory: RunMemory | null = past?.memory ?? null;
     if (runOptions.dryRun !== true && !motif && past === undefined) {
@@ -3798,6 +3891,7 @@ class MockBackend implements Backend {
         ...(worktree === undefined ? {} : { worktree }),
         ...(memory === null ? {} : { memory }),
         ...(file === undefined ? {} : { file }),
+        ...(once && { wholeAnswer: true }),
         ...(past === undefined ? {} : { trial: past.trial }),
         ...(alongside === undefined ? {} : { alongside }),
         language: this.languageAtStart(nested?.origin.parentRunId),
@@ -5229,8 +5323,10 @@ class MockBackend implements Backend {
             prompt += memoryAgentSection(runMemory);
           // The workflow's last word gets a short, formatted result.
           // A strict condition above reads the reply: no summary may follow it.
+          // The reply of a task that is done once is the answer itself.
           const origin = run?.execution?.nested;
           const resultStep =
+            run?.execution?.file?.path !== '' &&
             resultStepIds(workflow).has(nodeId) &&
             (origin === undefined || !this.decides(origin));
           prompt += checksSection(checksOn(node));
@@ -6092,6 +6188,8 @@ class MockBackend implements Backend {
         : (source.execution?.workspace ?? this.mockWorkspaceOf(workflow) ?? undefined);
     if ((workspace !== undefined || isMotif(workflow)) && !isPractice(source))
       this.ensureMockWorkspaceFree(source.workflowId, workflow.name);
+    const once = source.execution?.file?.path === '';
+    if (!isPractice(source)) this.ensureMockTaskFolderFree(workflow, workspace, once);
     const worktree = this.recoveredWorktree(
       source,
       workflow,
@@ -6111,6 +6209,7 @@ class MockBackend implements Backend {
       ...(source.execution?.file === undefined
         ? {}
         : { file: { ...source.execution.file } }),
+      ...(once && { wholeAnswer: true }),
       // The same memory text: a recovery continues what the failed run knew.
       ...(source.execution?.memory === undefined
         ? {}
@@ -8006,6 +8105,48 @@ class MockBackend implements Backend {
       );
   }
 
+  /** One open run in the folder of a task (mirrors `ensure_task_folder_free`). */
+  private ensureMockTaskFolderFree(
+    workflow: Workflow,
+    workspace: string | undefined,
+    once: boolean,
+  ): void {
+    const foldersOf = (one: Workflow, own: string | undefined): string[] =>
+      [...one.nodes.map((node) => node.config.workingDir), own]
+        .map((folder) => (folder ?? '').trim())
+        .filter((folder) => folder !== '');
+    const folders = foldersOf(workflow, workspace);
+    for (const run of this.runs) {
+      const other = this.runWorkflows.get(run.id);
+      if (
+        other !== undefined &&
+        (run.status === 'running' || run.status === 'paused') &&
+        !isPractice(run) &&
+        (once || run.execution?.file?.path === '') &&
+        foldersOf(other, run.execution?.workspace).some((one) => folders.includes(one))
+      )
+        throw new Error(
+          `'${other.name}' already has a run open in its workspace folder. Let it finish, or cancel it, before starting another.`,
+        );
+    }
+  }
+
+  /** Where a task that is done once works. The preview knows a folder by the files
+   * that a run wrote there. */
+  private mockTaskFolder(runId: string): string | null {
+    const run = this.runs.find((one) => one.id === runId);
+    if (run?.execution?.file?.path !== '') return null;
+    const own = this.runWorkflows
+      .get(runId)
+      ?.nodes.map((node) => (node.config.workingDir ?? '').trim())
+      .find((folder) => folder !== '');
+    const folder = own ?? run.execution.workspace;
+    const files = [...this.runFiles.values()].flat();
+    return folder !== undefined && files.some((file) => file.folder === folder)
+      ? folder
+      : null;
+  }
+
   /** A folderless step that really works in the workspace (mirrors `step_uses_workspace`). */
   private mockStepUsesWorkspace(workflow: Workflow, node: WorkflowNode): boolean {
     if (!['command', 'agent', 'file'].includes(node.type)) return false;
@@ -8182,7 +8323,7 @@ class MockBackend implements Backend {
   }
 
   async listRunFiles(runId: string): Promise<RunFiles> {
-    return this.mockOutputs(runId);
+    return { ...this.mockOutputs(runId), taskFolder: this.mockTaskFolder(runId) };
   }
 
   async listChangedFiles(runId: string): Promise<RunFiles> {
@@ -9311,7 +9452,7 @@ class MockBackend implements Backend {
   async saveWatcher(draft: Watcher, expected?: Watcher): Promise<Watcher> {
     const watcher = normalizeWatcher(draft);
     const errors = validateWatcher(watcher);
-    if (errors.length > 0) throw new Error(`Invalid watcher: ${errors.join('; ')}`);
+    if (errors.length > 0) throw new Error(`Invalid automation: ${errors.join('; ')}`);
     if (watcher.enabled && !this.workflows.has(watcher.workflowId))
       throw new Error(`Unknown workflow '${watcher.workflowId}'.`);
     if (watcher.enabled) {
@@ -9324,6 +9465,7 @@ class MockBackend implements Backend {
     const saved = prepareWatcherSave(watcher, previous);
     this.watchers.set(watcher.id, saved);
     this.persist();
+    if (saved.enabled && previous?.enabled !== true) this.writeSoon(saved);
     return { ...saved };
   }
 
@@ -9721,6 +9863,7 @@ class MockBackend implements Backend {
         LANGUAGE_SETTING,
         'ui.theme',
         'ui.sidebarCollapsed',
+        IMPORTANT_CHANGES_SETTING,
         'updates.check',
         'updates.dismissedVersion',
         'onboarding.completed',
@@ -9772,7 +9915,9 @@ class MockBackend implements Backend {
                   ? MAX_AGAIN_BYTES
                   : key === WORK_VALUE_SETTING
                     ? MAX_WORK_VALUE_BYTES
-                    : 200;
+                    : key === IMPORTANT_CHANGES_SETTING
+                      ? MAX_IMPORTANT_CHANGES_BYTES
+                      : 200;
     if (new TextEncoder().encode(value).length > maxLen)
       throw new Error('Setting value too long.');
     if (key === WORKSPACE_ROOT_SETTING) {
@@ -9936,7 +10081,7 @@ class MockBackend implements Backend {
     const problem =
       this.missingKey(connection) ??
       (app
-        ? 'This agent uses an app that was removed or turned off. Choose its apps again in Settings under AI agents.'
+        ? 'This agent uses an app that was removed or turned off. Choose its apps again in Settings under Your AIs.'
         : null);
     return problem === null ? null : `The AI '${profile.name}': ${problem}`;
   }
@@ -10478,6 +10623,29 @@ class MockBackend implements Backend {
     return this.trials.accept(trialId, exampleId);
   }
 
+  /** Public so that tests can say who writes. */
+  readonly chats: MockChats = new MockChats({
+    get: (key) => this.settings.get(key),
+    set: (key, value) => {
+      this.settings.set(key, value);
+      this.persist();
+    },
+    connections: () => this.apps.list(),
+    runOf: (chat) => {
+      const run = this.runs.find(
+        (one) =>
+          one.inputs?.chatId === chat &&
+          ['pending', 'running', 'paused'].includes(one.status),
+      );
+      return run === undefined
+        ? undefined
+        : { id: run.id, waits: run.status === 'paused' };
+    },
+    tell: (title, body, runId) => {
+      this.tellInbox('chat', title, body, runId);
+    },
+  });
+
   private readonly apps = new MockBusiness(
     {
       get: (key) => this.settings.get(key),
@@ -10489,6 +10657,8 @@ class MockBackend implements Backend {
       removeKey: (name) => this.dropKey(name),
     },
     () => this.outlook.accounts(),
+    undefined,
+    this.chats,
   );
 
   async listAppConnections(): Promise<AppConnection[]> {
@@ -10532,6 +10702,109 @@ class MockBackend implements Backend {
     vars: Record<string, string>,
   ): Promise<TriedAppAction> {
     return this.apps.try(action, vars);
+  }
+
+  /** Somebody writes to the business in the preview, and what waits for it
+   * starts, as the scheduler does it. */
+  messageArrives(letter: Arriving): string {
+    const chat = this.chats.arrive(letter);
+    this.lookAtMessages();
+    return chat;
+  }
+
+  /** How long a made-up customer takes to write. Null: nobody writes. */
+  writesAfter: number | null = 2_500;
+
+  /** In the preview somebody writes soon after a start with messages is on, so
+   * that a person sees what happens. */
+  private writeSoon({ kind, chat }: Watcher): void {
+    if (kind !== 'newMessage' || chat === undefined || this.writesAfter === null) return;
+    setTimeout(() => {
+      this.messageArrives({
+        app: chat.app,
+        account: chat.account,
+        name: 'Cleo Sample',
+        text: 'Hello! Do you deliver on Saturday, and what does it cost?',
+        ...(chat.channelName !== undefined && { title: chat.channelName }),
+        mentioned: true,
+      });
+    }, this.writesAfter);
+  }
+
+  private lookAtMessages(): void {
+    for (const watcher of this.watchers.values()) {
+      if (!watcher.enabled || watcher.kind !== 'newMessage' || !watcher.chat) continue;
+      const workflow = this.workflows.get(watcher.workflowId);
+      if (workflow === undefined) continue;
+      for (const { inputs, took } of this.chats.waiting(
+        watcher.chat,
+        watcher.words,
+        watcher.id,
+      )) {
+        took(
+          this.startRun(
+            workflow,
+            resolveAutomationInputs(workflow.definition, watcher, inputs),
+            {},
+          ),
+        );
+        watcher.lastResult = '1 new message';
+      }
+      watcher.lastCheckedAt = new Date().toISOString();
+    }
+    this.persist();
+  }
+
+  async listChats(most = CHATS_AT_ONCE, find = ''): Promise<Chat[]> {
+    return this.chats.list(find).slice(0, most);
+  }
+
+  async openChat(id: string, most: number): Promise<OpenedChat | null> {
+    return this.chats.open(id, most);
+  }
+
+  async chatSeen(id: string, newest?: number): Promise<void> {
+    this.chats.seen(id, newest);
+  }
+
+  async answerChat(id: string, text: string, file: string | null): Promise<void> {
+    this.chats.answer(id, text, file);
+  }
+
+  async setChatState(id: string, answers: ChatState): Promise<boolean> {
+    return this.chats.setState(id, answers);
+  }
+
+  async deleteChat(id: string): Promise<boolean> {
+    return this.chats.delete(id);
+  }
+
+  async openChatFile(): Promise<void> {
+    throw new Error('The preview cannot open files.');
+  }
+
+  async chatLines(): Promise<ChatLine[]> {
+    return this.chats.lines();
+  }
+
+  async chatRooms(app: string, account: string): Promise<ChatRoom[]> {
+    return this.chats.rooms(app, account);
+  }
+
+  async messageReceiver(): Promise<ReceiverInfo | null> {
+    return this.chats.receiver();
+  }
+
+  async setUpMessageReceiver(token: string): Promise<ReceiverInfo> {
+    return this.chats.setUp(token);
+  }
+
+  async checkMessageReceiver(): Promise<number> {
+    return this.chats.checkReceiver();
+  }
+
+  async removeMessageReceiver(): Promise<void> {
+    this.chats.removeReceiver();
   }
 
   private readonly outlook = new MockOutlook({
@@ -11193,7 +11466,7 @@ class MockBackend implements Backend {
         });
       } else if (node.type === 'http' && node.config.appAction !== undefined) {
         const approved = this.approvedWords(run.id, node.id)?.fields;
-        const work = this.apps.run(node.config.appAction, vars, approved);
+        const work = this.apps.run(node.config.appAction, vars, approved, run.id);
         if (work.line !== null) this.wentOut(run, node, 'web', work.line);
         this.pushResult(run.id, node.id, 'succeeded', work.output).structuredJson =
           JSON.stringify(work.about);
@@ -12059,10 +12332,9 @@ function mockVariables(
     'workflow.name': workflow.name,
     'run.id': typeof run === 'string' ? run : run.id,
     // A test on past work goes back to its day.
-    'run.date':
-      typeof run === 'string' || run.execution?.trial === undefined
-        ? localDay(Date.now())
-        : exampleDay(run.execution.trial),
+    ...(typeof run === 'string' || run.execution?.trial === undefined
+      ? runMoment(Date.now())
+      : runMoment(Date.now(), exampleDay(run.execution.trial))),
     'workflow.id': workflow.id,
   };
   for (const input of workflow.inputs ?? []) {

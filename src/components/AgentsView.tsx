@@ -40,6 +40,7 @@ import {
   createRoleProfile,
   profileModelName,
   profileProviderName,
+  profileSectionId,
   recommendedModel,
   uniqueProfileName,
   effectiveExecutable,
@@ -61,6 +62,8 @@ import {
   type PermissionLevel,
   type WorkingDirMode,
 } from '../lib/agents';
+import { modelEnd } from '../lib/model-ends';
+import { ModelEndBadge, ModelEndHelp } from './ModelEnds';
 import { ProfilePlan } from './ProfilePlan';
 import { profilesToCreate } from '../lib/personal';
 import { BrowseButton, DirPicker } from './DirPicker';
@@ -174,7 +177,12 @@ export function AgentsView(): React.JSX.Element {
   const [query, setQuery] = useState('');
   const [discoveryQuery, setDiscoveryQuery] = useState('');
   const [discovering, setDiscovering] = useState(false);
-  const [providerId, setProviderId] = useState('');
+  // Another page opens one AI, such as one whose model stops.
+  const [providerId, setProviderId] = useState(() => {
+    const pending = useAppStore.getState().pendingSettingsSection;
+    const wanted = profiles.find(({ id }) => profileSectionId(id) === pending);
+    return wanted === undefined ? '' : profilePlanProvider(wanted);
+  });
   const [discoveryId, setDiscoveryId] = useState('');
   const providerSearch = useRef<HTMLInputElement>(null);
   const activeQuery = discovering ? discoveryQuery : query;
@@ -182,7 +190,7 @@ export function AgentsView(): React.JSX.Element {
   const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState<(typeof AGENT_FILTERS)[number]['value']>('all');
   const [refreshing, setRefreshing] = useState(false);
-  // What + Add an AI creates: a CLI found here, a preset found here
+  // What + Connect an AI creates: a CLI found here, a preset found here
   // (`preset:<id>`), or Custom CLI, which is always offered.
   const [newKind, setNewKind] = useState('');
   const [customModels, setCustomModels] = useState<
@@ -611,7 +619,13 @@ export function AgentsView(): React.JSX.Element {
     const count = workflowUse.get(p.id) ?? 0;
     const second = secondOf(p, profiles);
     return (
-      <section className="profile-card agent-profile-row" key={p.id} aria-label={p.name}>
+      <section
+        className="profile-card agent-profile-row"
+        key={p.id}
+        id={profileSectionId(p.id)}
+        tabIndex={-1}
+        aria-label={p.name}
+      >
         <div className="profile-head">
           <div className="profile-title">
             <h4 title={p.name}>{p.name}</h4>
@@ -620,6 +634,7 @@ export function AgentsView(): React.JSX.Element {
               <span dir="auto" className="provider-model" title={model}>
                 {model}
               </span>
+              <ModelEndBadge profile={p} />
               {p.speed === 'fast' && (
                 <span className="status-pill status-paused">Fast</span>
               )}
@@ -667,6 +682,7 @@ export function AgentsView(): React.JSX.Element {
             </button>
           </div>
         </div>
+        <ModelEndHelp profile={p} onDone={setMessage} />
         {issue && !missing && <p className="field-hint">{issue}</p>}
         <details className="agent-check-details provider-profile-details">
           <summary>Details</summary>
@@ -949,7 +965,7 @@ export function AgentsView(): React.JSX.Element {
               </optgroup>
             </select>
             <button className="btn btn-primary" onClick={startNewProfile}>
-              + Add an AI
+              + Connect an AI
             </button>
           </div>
         }
@@ -964,12 +980,12 @@ export function AgentsView(): React.JSX.Element {
             {message}
           </Notice>
         )}
-        <section aria-label="AI agent catalog" className="provider-catalog">
+        <section aria-label="AI catalog" className="provider-catalog">
           <div className="agent-catalog-toolbar">
             <label className="agent-search">
               <Icon name="search" size={17} />
               <span className="sr-only">
-                {discovering ? 'Search what you can install' : 'Search AI agents'}
+                {discovering ? 'Search what you can install' : 'Search AIs'}
               </span>
               <input
                 className="input"
@@ -993,7 +1009,7 @@ export function AgentsView(): React.JSX.Element {
             <div className="agent-filter-actions">
               {!discovering && (
                 <Segmented
-                  label="Filter AI agents"
+                  label="Filter AIs"
                   value={filter}
                   options={AGENT_FILTERS}
                   onChange={setFilter}
@@ -1020,7 +1036,7 @@ export function AgentsView(): React.JSX.Element {
                     : `${String(visible.length)} to choose from`}
             </span>
             <button className="btn btn-ghost btn-inline" onClick={showDiscovery}>
-              {discovering ? 'Back to my AIs' : 'Find an AI to install'}
+              {discovering ? 'Back to my AIs' : 'AIs you can install'}
             </button>
           </div>
           {selected === undefined ? (
@@ -1071,6 +1087,9 @@ export function AgentsView(): React.JSX.Element {
                         </small>
                         {needsRepair(agent) && (
                           <small className="provider-alert">Needed by workflows</small>
+                        )}
+                        {agent.profiles.some((p) => modelEnd(p) !== null) && (
+                          <small className="provider-alert">Needs another model</small>
                         )}
                       </span>
                     </button>
@@ -1180,7 +1199,9 @@ export function AgentsView(): React.JSX.Element {
 
         {editing !== null && (
           <Modal
-            label={profiles.some((p) => p.id === editing.id) ? 'Edit AI' : 'Add an AI'}
+            label={
+              profiles.some((p) => p.id === editing.id) ? 'Edit AI' : 'Connect an AI'
+            }
             onClose={() => {
               setEditing(null);
             }}
@@ -2098,7 +2119,7 @@ function ProfileEditor({
   );
   return (
     <>
-      <h3 className="modal-title">{isNew ? 'Add an AI' : 'Edit AI'}</h3>
+      <h3 className="modal-title">{isNew ? 'Connect an AI' : 'Edit AI'}</h3>
       {fields}
       <div className="modal-footer">
         <FormError error={validation.error} />
@@ -2161,7 +2182,7 @@ function BrowserField({
           ? 'Claude never uses your browser, whatever its own settings say.'
           : effective
             ? 'Claude can open pages and act in the browser you are signed in to, without asking. A workflow with it says so before it runs by itself.'
-            : 'The settings of Claude Code decide. Turn it on here, or for all in Settings → AI agents.'}
+            : 'The settings of Claude Code decide. Turn it on here, or for all in Settings → Your AIs.'}
       </span>
     </div>
   );
@@ -2173,7 +2194,7 @@ function permissionHint(
   appDefault: AppPermissionDefault | null,
 ): React.ReactNode {
   if (level === 'appDefault')
-    return `As you chose for all your AIs in Settings → AI agents, now ${permissionDefaultLabel(appDefault)}.`;
+    return `As you chose for all your AIs in Settings → Your AIs, now ${permissionDefaultLabel(appDefault)}.`;
   if (level === 'allowedTools')
     return (
       <>

@@ -39,7 +39,7 @@ describe('provider browser', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    await user.click(screen.getByRole('button', { name: '+ Connect an AI' }));
     const effort = screen.getByLabelText('How much it thinks');
     const options = (): string[] =>
       within(effort)
@@ -111,11 +111,11 @@ describe('provider browser', () => {
     expect(screen.getByRole('article', { name: 'Claude Code' })).toBeInTheDocument();
     expect(screen.queryByText('Morning review')).toBeNull();
     await user.click(within(providers).getByRole('button', { name: /Codex/ }));
-    const search = screen.getByRole('searchbox', { name: 'Search AI agents' });
+    const search = screen.getByRole('searchbox', { name: 'Search AIs' });
     await user.type(search, 'night special');
     expect(screen.getByText('Night review')).toBeVisible();
     expect(screen.queryByText('Morning review')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Find an AI to install' }));
+    await user.click(screen.getByRole('button', { name: 'AIs you can install' }));
     const discover = screen.getByRole('searchbox', {
       name: 'Search what you can install',
     });
@@ -180,7 +180,7 @@ describe('provider browser', () => {
     useAppStore.setState({ tools: FOUND_CLIS, profiles: [] });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    await user.click(screen.getByRole('button', { name: '+ Connect an AI' }));
     await user.type(
       screen.getByLabelText('Best for (optional)'),
       'Short monthly reports',
@@ -228,13 +228,13 @@ describe('provider browser', () => {
     useAppStore.setState({ tools: FOUND_CLIS, profiles: [] });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    await user.click(screen.getByRole('button', { name: '+ Connect an AI' }));
     await user.click(screen.getByRole('button', { name: 'opus' }));
     await user.click(screen.getByRole('button', { name: 'Check if Fast works' }));
     const speed = screen.getByLabelText('Speed');
     await user.selectOptions(speed, 'fast');
     await user.click(screen.getByRole('button', { name: 'Save AI' }));
-    const editor = screen.getByRole('dialog', { name: 'Add an AI' });
+    const editor = screen.getByRole('dialog', { name: 'Connect an AI' });
     expect(await within(editor).findByText(/check first if fast works/i)).toBeVisible();
     expect(within(speed).getByRole('option', { name: 'Fast' })).toBeDisabled();
     expect(await backend.listAgentProfiles()).toEqual([]);
@@ -296,7 +296,7 @@ describe('agent profile skills', () => {
     const user = userEvent.setup();
     render(<AgentsView />);
 
-    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    await user.click(screen.getByRole('button', { name: '+ Connect an AI' }));
     await user.type(screen.getByLabelText('Skills (optional)'), 'code-review');
     await user.click(screen.getByRole('button', { name: 'Add skill' }));
     expect(screen.getByRole('button', { name: 'code-review · Remove' })).toBeDefined();
@@ -327,7 +327,7 @@ describe('agent profile permissions', () => {
       </>,
     );
 
-    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    await user.click(screen.getByRole('button', { name: '+ Connect an AI' }));
     const level = screen.getByLabelText('What it may do');
     // New profiles follow the app default, which is the Claude Code settings
     // until the user chooses: no flag, nothing widened.
@@ -413,7 +413,7 @@ describe('agent profile permissions', () => {
     const user = userEvent.setup();
     render(<AgentsView />);
     await user.selectOptions(screen.getByLabelText('AI to add'), 'codex');
-    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    await user.click(screen.getByRole('button', { name: '+ Connect an AI' }));
     const options = Array.from(
       screen.getByLabelText<HTMLSelectElement>('What it may do').options,
     ).map((option) => option.textContent);
@@ -587,7 +587,7 @@ describe('CLI setup help', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    const search = screen.getByRole('searchbox', { name: 'Search AI agents' });
+    const search = screen.getByRole('searchbox', { name: 'Search AIs' });
     await user.type(search, 'gemini');
     const missing = screen.getByRole('article', { name: 'Gemini CLI' });
     expect(within(missing).getByText('npm install -g @google/gemini-cli')).toBeVisible();
@@ -609,7 +609,7 @@ describe('CLI setup help', () => {
     render(<AgentsView />);
     await userEvent
       .setup()
-      .type(screen.getByRole('searchbox', { name: 'Search AI agents' }), 'muse code');
+      .type(screen.getByRole('searchbox', { name: 'Search AIs' }), 'muse code');
     const card = screen.getByRole('article', { name: 'Muse Code' });
     const text = within(card).getByText(/does not work with Orchevia on Windows yet/);
     expect(text.tagName).toBe('P');
@@ -633,7 +633,7 @@ describe('CLI setup help', () => {
     ]);
     const user = userEvent.setup();
     render(<AgentsView />);
-    const search = screen.getByRole('searchbox', { name: 'Search AI agents' });
+    const search = screen.getByRole('searchbox', { name: 'Search AIs' });
     await user.type(search, 'night test-model');
     const agent = screen.getByRole('article', { name: 'Codex' });
     expect(within(agent).getByText('Program not found')).toBeVisible();
@@ -664,10 +664,7 @@ describe('CLI setup help', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.type(
-      screen.getByRole('searchbox', { name: 'Search AI agents' }),
-      'copilot',
-    );
+    await user.type(screen.getByRole('searchbox', { name: 'Search AIs' }), 'copilot');
     const copilot = screen.getByRole('article', { name: 'GitHub Copilot CLI' });
     await user.click(within(copilot).getByRole('button', { name: 'Use this AI' }));
     await user.click(screen.getByRole('button', { name: 'Save AI' }));
@@ -744,7 +741,7 @@ describe('agent profile browser', () => {
         <ConfirmHost />
       </>,
     );
-    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    await user.click(screen.getByRole('button', { name: '+ Connect an AI' }));
     const browser = screen.getByLabelText('Browser');
     expect(browser).toHaveValue('app');
     expect(
@@ -785,7 +782,7 @@ describe('agent profile browser', () => {
         <ConfirmHost />
       </>,
     );
-    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    await user.click(screen.getByRole('button', { name: '+ Connect an AI' }));
     await user.type(screen.getByLabelText(/Options for the program/), '--chrome');
     await user.click(screen.getByRole('button', { name: 'Save AI' }));
     const confirm = await screen.findByRole('alertdialog');
@@ -808,7 +805,7 @@ describe('agent profile browser', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    await user.click(screen.getByRole('button', { name: '+ Connect an AI' }));
     await user.selectOptions(screen.getByLabelText('Browser'), 'on');
     await user.selectOptions(screen.getByLabelText('AI'), 'codex');
     expect(screen.queryByLabelText('Browser')).toBeNull();
@@ -833,7 +830,7 @@ describe('agent profile browser', () => {
         <ConfirmHost />
       </>,
     );
-    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    await user.click(screen.getByRole('button', { name: '+ Connect an AI' }));
     expect(
       screen.getByRole('option', { name: 'As for all my AIs (uses my browser)' }),
     ).toBeInTheDocument();
@@ -928,7 +925,7 @@ describe('profiles for every kind of work', () => {
     await user.click(within(section).getByText('See what is added'));
     for (const job of ['Writer', 'Researcher', 'Analyst', 'Designer'])
       expect(section).toHaveTextContent(`Claude Code — ${job}`);
-    expect(screen.getByText('Find an AI to install')).toBeInTheDocument();
+    expect(screen.getByText('AIs you can install')).toBeInTheDocument();
     await user.click(within(section).getByRole('button', { name: /^Add all \d+$/ }));
     await waitFor(async () => {
       const names = (await backend.listAgentProfiles()).map((p) => p.name);
@@ -982,7 +979,7 @@ describe('profiles for every kind of work', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    await user.click(screen.getByRole('button', { name: '+ Connect an AI' }));
     const name = screen.getByLabelText('Name');
     const role = screen.getByLabelText('Kind of work');
     const model = screen.getByLabelText(/^Model/);
@@ -1013,7 +1010,7 @@ describe('profiles for every kind of work', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    await user.click(screen.getByRole('button', { name: '+ Connect an AI' }));
     const role = screen.getByLabelText('Kind of work');
     expect(within(role).getByRole('option', { name: 'Designer' })).toHaveValue(
       'designer',
@@ -1051,7 +1048,7 @@ describe('new profile picker', () => {
     expect(picker).toHaveValue('claude');
     // A found preset opens as a prefilled Custom CLI profile.
     await user.selectOptions(picker, 'preset:ollama');
-    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    await user.click(screen.getByRole('button', { name: '+ Connect an AI' }));
     expect(screen.getByLabelText('The program, with its full path')).toHaveValue(
       'ollama',
     );

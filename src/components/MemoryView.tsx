@@ -635,9 +635,8 @@ export function MemoryView(): React.JSX.Element {
             <h2 id="playbook-intro-title">Tell Orchevia about a project</h2>
             <p>
               For software projects: how to test and build it, its rules, and which AI
-              checks it. When you <strong>Generate</strong> or <strong>Refine</strong> a
-              workflow for that project, your AI gets this and does not have to guess.
-              Nothing runs from this page.
+              checks it. With <strong>Build with AI</strong> and <strong>Refine</strong>,
+              your AI gets this and does not have to guess. Nothing runs from this page.
             </p>
           </div>
           <ol className="playbook-steps">
@@ -651,7 +650,7 @@ export function MemoryView(): React.JSX.Element {
             </li>
             <li>
               <strong>Save playbook</strong>
-              <span>Generate and Refine use it from then on.</span>
+              <span>Build with AI and Refine use it from then on.</span>
             </li>
           </ol>
         </section>

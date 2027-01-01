@@ -12,6 +12,7 @@ use crate::actions::{
     digest_bytes, Action, Doing, End, Intent, Kind, Look, Mark, Proof, Start, State,
 };
 use crate::business::{self, Again, App, AppAction, Deed, Done, Door, Given, Seen, Trouble};
+use crate::chats::act::{self, Goes};
 use crate::exact::{Approved, Field, Planned};
 use crate::file_step::{FileAction, FileWork};
 use crate::web_request::Arrived;
@@ -40,7 +41,7 @@ pub(super) fn missing(db: &SqliteDb, action: &AppAction) -> Option<(&'static str
     // An unknown action is a problem of the workflow, and its check says so.
     let (app, _) = action.known()?;
     let name = action.account.trim();
-    let problem = if name.is_empty() {
+    let problem = if name.is_empty() && !app.is_own() {
         Some(format!(
             "Choose the connection to {} in the step.",
             app.name
@@ -94,6 +95,7 @@ fn values(
     vars: &HashMap<String, String>,
 ) -> Result<Given, String> {
     let mut given = business::read(deed, action, vars)?;
+    let hidden = act::hide(action, &mut given);
     if let Some(approved) = &task.approved {
         let fields = &approved.action.fields;
         if fields.len() != given.shown.len() {
@@ -103,9 +105,15 @@ fn values(
             shown.text.clone_from(&field.value);
         }
         let today = given.scope.get("today").clone();
+        given.shown.extend(hidden);
         let texts = business::fields::back(&given.shown, given.most);
         given = business::fields::read(deed, &texts)?;
         given.scope.set("today", today);
+        act::hide(action, &mut given);
+        // The approved text has it already, or the person took it out.
+        let notice = given.scope.get("notice").clone();
+        given.scope.set(act::SEEN_NOTICE, notice);
+        given.scope.set("notice", Value::Null);
     }
     Ok(given)
 }
@@ -142,6 +150,11 @@ fn upload(
         Some(shown) if changed => shown.text.clone(),
         _ => typed,
     };
+    // A file that came or did not come with a message, for example.
+    let empty = shown.is_none_or(|shown| matches!(shown.text.trim(), "" | "[]"));
+    if empty && !field.required {
+        return Ok(None);
+    }
     let as_file = as_file(task, FileAction::Read, path);
     let (place, _) = steps::file_place(db, &as_file, vars)?;
     let name = place.path.file_name().map(|name| name.to_string_lossy());
@@ -188,6 +201,7 @@ async fn get_ready<'a>(
     let mut door = Door::open(db, app, action.account.trim())?;
     door.cancel = Arc::clone(flag);
     door.timeout = integration_timeout(task);
+    door.run.clone_from(&task.run_id);
     if !deed.reads {
         door.same_company().await?;
     }
@@ -240,7 +254,41 @@ pub(super) fn intent(planned: &Planned) -> Intent {
 }
 
 impl Ready<'_> {
+    /// Where a message of this step goes.
+    fn goes(&self) -> Option<Goes> {
+        Goes::in_scope(&self.given)
+    }
+
+    /// The app as a person knows it. An answer goes to the service of the
+    /// customer.
+    fn name(&self) -> String {
+        self.goes()
+            .map_or_else(|| self.app.name.clone(), |goes| goes.service)
+    }
+
     fn plan(&self) -> Planned {
+        let planned = self.plan_in_app();
+        let Some(goes) = self.goes() else {
+            return planned;
+        };
+        Planned {
+            does: act::does(self.deed, &goes),
+            target: goes.words(),
+            account: if goes.account.is_empty() {
+                "an example, so nothing is sent".into()
+            } else {
+                format!("the connection “{}”", goes.account)
+            },
+            limits: [&self.deed.careful, &self.deed.note]
+                .into_iter()
+                .filter(|text| !text.is_empty())
+                .cloned()
+                .collect(),
+            ..planned
+        }
+    }
+
+    fn plan_in_app(&self) -> Planned {
         let (app, deed, door) = (self.app, self.deed, &self.door);
         let company = door.company.as_ref();
         let named = |label: &String| {
@@ -901,7 +949,8 @@ async fn change(
             sending.end(line, &End::answered("", ""));
             let message = format!(
                 "{} {} has the change, so it is not done again.",
-                trouble.message, ready.app.name
+                trouble.message,
+                ready.name()
             );
             Err(Trouble { message, ..trouble })
         }
@@ -933,7 +982,7 @@ async fn after_a_lost_answer(
             }
         }
     }
-    let name = &ready.app.name;
+    let name = ready.name();
     match last {
         Look::There { id, url } => {
             let (text, values) = found(action, &id, &url);

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -9,7 +9,7 @@ import { setLanguage, setWordsForTests } from '../lib/language';
 import { PAGE_HELP } from '../lib/page-help';
 import { useAppStore } from '../store';
 import { HelpMark } from './HelpMark';
-import { PageHelp } from './PageHelp';
+import { PageHelp, pointAt } from './PageHelp';
 
 beforeEach(() => {
   __setMockBackendForTests();
@@ -17,36 +17,56 @@ beforeEach(() => {
   useAppStore.setState({ view: 'automations', helpOpen: true, lookout: null });
 });
 
-it('names guides and places that exist', () => {
-  const pages = readdirSync('src/components')
-    .filter((name) => name.endsWith('.tsx') && !name.includes('.test.'))
-    .map((name) => readFileSync(join('src/components', name), 'utf8'))
-    .join('\n');
-  for (const [view, help] of Object.entries(PAGE_HELP)) {
-    expect(existsSync(join('docs', help.guide)), help.guide).toBe(true);
-    for (const { point } of help.ways)
-      if (point !== undefined)
-        expect(pages, `${view}: ${point}`).toContain(`data-help="${point}"`);
-  }
+it('names guides that exist', () => {
+  // The parts of the pages are in `PageHelp.places.test.tsx`.
+  for (const { guide } of Object.values(PAGE_HELP))
+    expect(existsSync(join('docs', guide)), guide).toBe(true);
+});
+
+it('takes the part that is drawn, and opens the one that is folded', () => {
+  render(
+    <>
+      <div style={{ display: 'none' }}>
+        <button type="button" data-help="automation-new">
+          In the menu of a phone
+        </button>
+      </div>
+      <details>
+        <summary>More</summary>
+        <button type="button" data-help="automation-new">
+          In the page
+        </button>
+      </details>
+    </>,
+  );
+  pointAt('automation-new');
+  expect(screen.getByText('In the page')).toHaveClass('help-pointed');
+  expect(screen.getByText('In the page').closest('details')).toHaveAttribute('open');
+  expect(screen.getByText('In the menu of a phone')).not.toHaveClass('help-pointed');
+});
+
+it('promises to show nothing that is not on the page', () => {
+  render(<PageHelp />);
+  const help = screen.getByRole('dialog', { name: 'Help: Automations' });
+  expect(within(help).queryByRole('button', { name: /^Show me/ })).toBeNull();
 });
 
 it('explains the open page, and shows the part that it talks about', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   render(
-    <button type="button" data-help="automation-schedule">
-      + New schedule
+    <button type="button" data-help="automation-new">
+      + New automation
     </button>,
   );
   render(<PageHelp />);
   const help = screen.getByRole('dialog', { name: 'Help: Automations' });
   expect(help).toHaveTextContent('What starts by itself');
-  // The other place is not on the page now, so nothing promises to show it.
   expect(
-    within(help).queryByRole('button', {
+    within(help).getByRole('button', {
       name: 'Show me: Start when something new comes',
     }),
-  ).toBeNull();
+  ).toBeVisible();
   await user.click(
     within(help).getByRole('button', { name: 'Show me: Start at a time' }),
   );
@@ -54,7 +74,7 @@ it('explains the open page, and shows the part that it talks about', async () =>
   act(() => {
     vi.advanceTimersByTime(10);
   });
-  const place = screen.getByRole('button', { name: '+ New schedule', hidden: true });
+  const place = screen.getByRole('button', { name: '+ New automation', hidden: true });
   expect(place).toHaveClass('help-pointed');
   expect(place).toHaveFocus();
   act(() => {
@@ -108,5 +128,28 @@ it('says in a browser what is done on the computer', () => {
     .mockReturnValue({} as ReturnType<typeof access.pairedBrowser>);
   render(<PageHelp />);
   expect(screen.getByText(place)).toBeVisible();
+  browser.mockRestore();
+});
+
+it('promises a browser only what it may do', () => {
+  useAppStore.setState({ view: 'conversations' });
+  const browser = vi
+    .spyOn(access, 'pairedBrowser')
+    .mockReturnValue({} as ReturnType<typeof access.pairedBrowser>);
+  const runs = vi.spyOn(access, 'mayRun').mockReturnValue(true);
+  const answers = (): HTMLElement | null =>
+    screen.queryByRole('heading', { name: 'Answer a customer yourself' });
+  const { unmount } = render(<PageHelp />);
+  expect(screen.getByText(/Here you can read, answer and give/)).toBeVisible();
+  expect(answers()).toBeVisible();
+  unmount();
+  runs.mockReturnValue(false);
+  render(<PageHelp />);
+  expect(screen.queryByText(/Here you can read, answer and give/)).toBeNull();
+  expect(
+    screen.getByText(/choose “Run and approve” for it on the computer/),
+  ).toBeVisible();
+  expect(answers()).toBeNull();
+  runs.mockRestore();
   browser.mockRestore();
 });

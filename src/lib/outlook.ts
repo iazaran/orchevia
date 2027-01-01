@@ -188,6 +188,13 @@ export function withDraftInputs(workflow: Workflow): Workflow {
     : { ...workflow, inputs: [...(workflow.inputs ?? []), ...missing] };
 }
 
+/** It writes its answers as drafts of Outlook, so its mails come from there. */
+export const needsOutlook = (workflow: Workflow): boolean =>
+  workflow.nodes.some(
+    ({ type, config: { draft } }) =>
+      type === 'message' && draft?.replyTo.includes(DRAFT_MAIL) === true,
+  );
+
 /**
  * Why the reply drafts of a workflow do not fit the mailbox that starts it, or
  * null. A mail can only be answered where it is.

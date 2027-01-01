@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   activityByDay,
   attentionItems,
+  type AttentionItem,
   formatSpan,
   localDay,
   mergeActiveRuns,
@@ -11,6 +12,7 @@ import {
   weekDelta,
   weekStats,
 } from './dashboard';
+import type { Chat } from './chats';
 import type { Notification, Schedule, Watcher } from './scheduler';
 import { createEmptyWorkflow, type StoredRun, type StoredWorkflow } from './workflow';
 
@@ -162,7 +164,7 @@ describe('upcomingAutomations', () => {
     lastCheckedAt: new Date(NOW - 60_000).toISOString(),
   };
 
-  it('lists enabled schedules and watchers, soonest first, with workflow names', () => {
+  it('lists enabled automations, soonest first, with workflow names', () => {
     const items = upcomingAutomations(
       [
         schedule('late', new Date(NOW + 5 * HOUR).toISOString()),
@@ -187,6 +189,39 @@ describe('upcomingAutomations', () => {
 });
 
 describe('attentionItems', () => {
+  const named = (item: Exclude<AttentionItem, { kind: 'notice' }>): string =>
+    item.kind === 'chat' ? `chat:${item.chat.id}` : `${item.kind}:${item.run.id}`;
+
+  const chat = (id: string, needsYou: boolean): Chat => ({
+    id,
+    app: 'telegram',
+    account: 'Shop',
+    name: 'Anna Sample',
+    title: '',
+    direct: true,
+    state: needsYou ? 'person' : 'open',
+    lastAt: new Date(NOW - HOUR).toISOString(),
+    lastText: 'Where is my order?',
+    lastWay: 'in',
+    unread: 1,
+    needsYou,
+    waits: false,
+  });
+
+  it('puts a customer who waits before news, and never lists the notice beside it', () => {
+    const { items, total } = attentionItems(
+      [run('wait', 'paused', HOUR), run('failed', 'failed', HOUR, 1000)],
+      [note(1, 'chat'), note(2, 'findings')],
+      NOW,
+      5,
+      [chat('answered', false), chat('waiting', true)],
+    );
+    expect(
+      items.map((i) => (i.kind === 'notice' ? i.notification.kind : named(i))),
+    ).toEqual(['waiting:wait', 'chat:waiting', 'findings', 'failed:failed']);
+    expect(total).toBe(4);
+  });
+
   const note = (
     id: number,
     kind: string,
@@ -215,7 +250,7 @@ describe('attentionItems', () => {
     );
     expect(
       items.map((i) =>
-        i.kind === 'notice' ? `notice:${i.notification.kind}` : `${i.kind}:${i.run.id}`,
+        i.kind === 'notice' ? `notice:${i.notification.kind}` : named(i),
       ),
     ).toEqual(['notice:feedback', 'failed:alone']);
   });
@@ -240,9 +275,7 @@ describe('attentionItems', () => {
     );
     expect(
       items.map((i) =>
-        i.kind === 'notice'
-          ? `notice:${String(i.notification.id)}`
-          : `${i.kind}:${i.run.id}`,
+        i.kind === 'notice' ? `notice:${String(i.notification.id)}` : named(i),
       ),
     ).toEqual(['waiting:wait', 'notice:3', 'notice:2', 'failed:fail-today']);
     expect(total).toBe(4);

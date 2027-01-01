@@ -56,8 +56,8 @@ export const FOLDER = {
 };
 
 export const AIS = {
-  tab: 'AI agents',
-  add: '+ Add an AI',
+  tab: 'Your AIs',
+  add: '+ Connect an AI',
   which: 'AI',
   work: 'Kind of work',
   save: 'Save AI',
@@ -87,7 +87,6 @@ export const FORM = {
 };
 
 export const RUN = {
-  waits: 'Waiting for:',
   waiting: 'waiting',
   updating: 'Updating final steps…',
   approve: 'Approve exactly this',
@@ -131,7 +130,11 @@ export const INBOX = {
   notReady: 'One text is not ready to go out',
   entries: 'Entries for your tables',
   look: 'Look at them',
-  sent: 'Sent and changed',
+};
+
+/** The page that Runs opens with this name. */
+export const SENT = {
+  open: 'Sent and changed',
   foundThere: 'The answer got lost, but Orchevia looked and found it there.',
 };
 

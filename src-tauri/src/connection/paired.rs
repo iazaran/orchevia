@@ -464,6 +464,20 @@ fn follows(
     }
     Ok(false)
 }
+/// Only values that the workflow asks for. The kind of event comes along when a run
+/// is repeated, and only adds care: its texts count as ones of somebody else.
+fn only_known(
+    workflow: &orchevia_core::workflow::Workflow,
+    inputs: &HashMap<String, String>,
+) -> Result<()> {
+    let known =
+        |name: &String| name == "watcherKind" || workflow.inputs.iter().any(|i| &i.name == name);
+    if inputs.keys().all(known) {
+        Ok(())
+    } else {
+        Err("Unknown workflow input.".into())
+    }
+}
 /// Examples are listed for one workflow. A change names only the example, so the
 /// list to compare with is the one of its workflow. An example never moves to
 /// another one, so a change that says so was made for something else.
@@ -583,8 +597,24 @@ fn check_decision(db: &orchevia_core::db::SqliteDb, args: &mut Value) -> Result<
     Ok(())
 }
 /// Arguments can hold a key that someone pasted there. Only a browser that
-/// may edit them needs to see them.
+/// may edit them needs to see them. Of the files in a conversation every browser
+/// gets only what it shows: the address at the service can open without a key,
+/// and the path is about this computer.
 fn trimmed(access: &Access, cmd: &str, mut value: Value) -> Value {
+    if cmd == "open_chat" {
+        // `get_mut`, because an index would add what is missing.
+        let messages = value.get_mut("messages").and_then(Value::as_array_mut);
+        for file in messages
+            .into_iter()
+            .flatten()
+            .filter_map(|message| message.get_mut("files")?.as_array_mut())
+            .flatten()
+            .filter_map(Value::as_object_mut)
+        {
+            file.retain(|key, _| ["name", "kind", "size"].contains(&key.as_str()));
+        }
+        return value;
+    }
     let field = match cmd {
         "list_agent_profiles" => "extraArgs",
         "list_mcp_servers" => "args",
@@ -607,9 +637,12 @@ async fn standing(
     patience: Duration,
 ) -> Result<Value> {
     if !access.multi {
-        return Ok(
-            json!({"value":{"level":access.level, "taskSections":true, "expandedCatalog":true}}),
-        );
+        return Ok(json!({"value":{
+            "level": access.level,
+            "taskSections": true,
+            "expandedCatalog": true,
+            "messages": true,
+        }}));
     }
     let until = Instant::now() + patience;
     let _ = db.note_browser_seen(&access.browser, Utc::now().timestamp_millis());
@@ -639,6 +672,7 @@ async fn standing(
                     "level": level,
                     "taskSections": true,
                     "expandedCatalog": true,
+                    "messages": true,
                     "code": roster.code(&access.browser, &access.device),
                 }}));
             }
@@ -657,6 +691,7 @@ fn routine(cmd: &str, args: &Value) -> bool {
                 | "mark_all_notifications_read"
                 | "record_update_notice"
                 | "observe_edits"
+                | "chat_seen"
                 | "cancel_mcp_check"
         )
         || (cmd == "set_setting" && args["key"].as_str().is_some_and(|k| k.starts_with("ui.")))
@@ -927,12 +962,7 @@ async fn perform(
             serde_json::from_value::<Option<HashMap<String, String>>>(args["inputs"].clone())
                 .map_err(|_| INVALID)?
                 .unwrap_or_default();
-        if inputs
-            .keys()
-            .any(|key| !w.inputs.iter().any(|i| &i.name == key))
-        {
-            return Err("Unknown workflow input.".into());
-        }
+        only_known(&w, &inputs)?;
         let options = serde_json::from_value::<Option<orchevia_core::run_controls::RunOptions>>(
             args["options"].clone(),
         )
@@ -1790,6 +1820,36 @@ mod tests {
         }
     }
 
+    #[test]
+    fn no_browser_gets_the_address_or_the_path_of_a_file_in_a_conversation() {
+        let opened = json!({
+            "chat": {"id": "c1"},
+            "messages": [
+                {"id": 1, "text": "Here it is", "files": [{
+                    "name": "photo.jpg", "kind": "image/jpeg", "size": 5,
+                    "from": "https://files.example/photo.jpg?sig=secret",
+                    "path": "/home/me/photo.jpg",
+                }]},
+                {"id": 2, "text": "Thank you", "files": []},
+            ],
+            "more": false,
+        });
+        let mut access = fixture(true);
+        for level in [Level::View, Level::Operate, Level::Full] {
+            access.level = Some(level);
+            let shown = trimmed(&access, "open_chat", opened.clone());
+            assert_eq!(
+                shown["messages"][0]["files"],
+                json!([{"name": "photo.jpg", "kind": "image/jpeg", "size": 5}]),
+                "{level:?}"
+            );
+            assert_eq!(shown["messages"][1], opened["messages"][1]);
+            assert_eq!(shown["chat"], opened["chat"]);
+            // It is gone.
+            assert_eq!(trimmed(&access, "open_chat", Value::Null), Value::Null);
+        }
+    }
+
     /// A computer with one browser that waits for approval.
     fn waiting() -> (Connector, Access, String) {
         use base64::Engine;
@@ -1924,6 +1984,21 @@ mod tests {
     }
 
     #[test]
+    fn a_repeated_run_may_say_which_event_it_was() {
+        let workflow = json!({"schemaVersion": 6, "id": "a", "name": "A", "nodes": [], "edges": [],
+            "inputs": [{"name": "mailText", "type": "text"}]});
+        let workflow = serde_json::from_value(workflow).unwrap();
+        let check = |names: &[&str]| {
+            let given = names.iter().map(|name| (name.to_string(), "x".to_string()));
+            only_known(&workflow, &given.collect())
+        };
+        assert_eq!(check(&["mailText", "watcherKind"]), Ok(()));
+        for other in ["automationKind", "automationId", "mailFrom"] {
+            assert!(check(&["mailText", other]).is_err(), "{other}");
+        }
+    }
+
+    #[test]
     fn a_yes_is_checked_with_the_workflows_that_the_run_kept() {
         use orchevia_core::db::{NewNodeResult, RunStatus, SqliteDb};
         use orchevia_core::{engine::Engine, run_controls::RunOptions, workflow::Workflow};
@@ -2011,7 +2086,9 @@ mod tests {
             ),
             "updates.check"
         );
-        assert!(routine("set_setting", &json!({"key":"ui.theme"})));
+        for key in ["ui.theme", "ui.importantChanges"] {
+            assert!(routine("set_setting", &json!({ "key": key })), "{key}");
+        }
         assert!(!routine("set_setting", &json!({"key":"notifications.os"})));
         assert!(routine("mark_notification_read", &json!({})));
         assert!(routine("list_runs", &json!({})));

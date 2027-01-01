@@ -1084,6 +1084,9 @@ export function resolveRoleDefaults(
   return map;
 }
 
+/** Where the AI stands on its page in Settings, for a link from another page. */
+export const profileSectionId = (id: string): string => `ai-${encodeURIComponent(id)}`;
+
 export function newProfileId(): string {
   const rand = Math.random().toString(36).slice(2, 8);
   return `prof-${Date.now().toString(36)}${rand}`;

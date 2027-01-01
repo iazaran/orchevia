@@ -427,13 +427,17 @@ describe('automations approve what the workflows below may do', () => {
       watchers: await backend.listWatchers(),
     });
     render(<AutomationsView />);
-    const [button] = screen.getAllByRole('button', { name: label });
-    await user.click(button as HTMLElement);
+    if (label === 'Edit') {
+      await user.click(screen.getByRole('button', { name: label }));
+      return user;
+    }
+    await user.click(screen.getByRole('button', { name: '+ New automation' }));
+    await user.click(screen.getByRole('button', { name: new RegExp(`^${label}`) }));
     return user;
   };
 
   it('a schedule stores what was shown', async () => {
-    const user = await openEditor('+ New schedule');
+    const user = await openEditor('At a time');
     await user.selectOptions(screen.getByLabelText('Workflow to run'), 'top');
     expect(
       await screen.findByText(/This workflow runs other workflows/),
@@ -446,7 +450,7 @@ describe('automations approve what the workflows below may do', () => {
   });
 
   it('a workflow without such steps stores nothing', async () => {
-    const user = await openEditor('+ New schedule');
+    const user = await openEditor('At a time');
     await user.selectOptions(screen.getByLabelText('Workflow to run'), 'leaf');
     expect(screen.queryByText(/This workflow runs other workflows/)).toBeNull();
     await user.click(screen.getByRole('checkbox', { name: /without asking me/ }));
@@ -467,7 +471,7 @@ describe('automations approve what the workflows below may do', () => {
     });
     const user = await openEditor('Edit');
     await user.click(screen.getByRole('checkbox', { name: /starts by itself/ }));
-    const save = screen.getByRole('button', { name: 'Save watcher' });
+    const save = screen.getByRole('button', { name: 'Save automation' });
     await screen.findByText(/This workflow runs other workflows/);
     await waitFor(() => expect(save).toBeEnabled());
     await user.click(save);

@@ -35,6 +35,8 @@ import type {
   Workflow,
 } from './lib/workflow';
 import { errorMessage, isSaveConflict } from './lib/errors';
+import type { BuildStart } from './lib/build-start';
+import { readStartWishes, withStartWish, type StartWishes } from './lib/start-wishes';
 import { isTextField } from './lib/shortcuts';
 import { beginUiMode } from './lib/ui-mode';
 import { recordStep, takeStep, validSteps, type UndoSteps } from './lib/undo';
@@ -44,6 +46,13 @@ import { isWindowOpen } from './lib/windows';
 import type { DemoId } from './lib/catch-demos';
 import type { TemplateDomain } from './lib/template-domains';
 import type { AlongsideTarget, Glance } from './lib/alongside';
+import { offersMessages } from './lib/business-apps';
+import {
+  CHATS_AT_ONCE,
+  type Chat,
+  type ChatDraft,
+  type MessageSource,
+} from './lib/chats';
 import type { LookoutTarget } from './lib/lookout';
 import { LEFT_OUT, leftOut } from './lib/older-computer';
 import { NO_DRAFTS, type TaskDrafts } from './lib/role-examples';
@@ -80,7 +89,15 @@ export interface UiNotice {
 }
 
 export type WorkflowIntent =
-  | { kind: 'generate'; goal: string; profileId?: string }
+  | {
+      kind: 'generate';
+      goal: string;
+      profileId?: string;
+      /** What Home adds to the text of its box, when the goal is from there. */
+      homeNote?: string;
+      /** Filled in here: the page to go back to when nothing is built. */
+      from?: { view: View; templateQuery: string };
+    }
   /** Ask an AI what to change so that a failed run works. */
   | { kind: 'repair'; workflowId: string; runId: string }
   | { kind: 'run' }
@@ -99,6 +116,8 @@ export interface TypedRequest {
   dir: string;
   branch: string;
   inputs: string;
+  /** How it starts, once the person chose that. Else the words say it. */
+  start?: BuildStart | null;
 }
 
 export type AutomationIntent =
@@ -121,6 +140,7 @@ export type View =
   | 'assistants'
   | 'workflows'
   | 'runs'
+  | 'conversations'
   | 'inbox'
   | 'sent'
   | 'records'
@@ -241,7 +261,25 @@ interface AppState {
    */
   /** A schedule or watcher that another page began, for its form. */
   pendingAutomation: AutomationIntent | null;
+  /** The connection that the next start with messages reads from. */
+  messageSource: MessageSource | null;
+  setMessageSource: (source: MessageSource | null) => void;
+  /** The conversations, those that wait for the person first. */
+  chats: Chat[];
+  /** How many of them it reads. More only while the person looks at more. */
+  chatsMost: number;
+  setChatsMost: (most: number) => void;
+  refreshChats: () => Promise<void>;
+  /** Answers that are not sent yet, by conversation. */
+  chatDrafts: Readonly<Record<string, ChatDraft>>;
+  setChatDraft: (id: string, draft: ChatDraft | null) => void;
+  /** The conversation that is open on its page. An empty text shows the list. */
+  openChat: string;
+  setOpenChat: (id: string) => void;
   setPendingAutomation: (intent: AutomationIntent | null) => void;
+  /** How new workflows should start, until that is set up. */
+  startWishes: StartWishes;
+  setStartWish: (workflowId: string, start: BuildStart | null) => void;
   pendingIntent: WorkflowIntent | null;
   setPendingIntent: (intent: WorkflowIntent | null) => void;
   /** What is typed in the box of Home. It stays there while other pages are open. */
@@ -266,6 +304,9 @@ interface AppState {
   /** The step of setup that opens first. */
   wizardFrom: number;
   setWizardOpen: (open: boolean, from?: number) => void;
+  /** The window that connects an AI. It opens over what needs one, which stays. */
+  connectAiOpen: boolean;
+  setConnectAiOpen: (open: boolean) => void;
   /** The dialog that looks for work the person repeats. */
   repeatsOpen: boolean;
   setRepeatsOpen: (open: boolean) => void;
@@ -304,7 +345,7 @@ interface AppState {
   setPendingMemoryId: (id: string | null) => void;
   /**
    * A section a Settings page scrolls to when it opens: the element id, such
-   * as `settings-updates` (General) or `agent-permissions` (AI agents).
+   * as `settings-updates` (General) or `agent-permissions` (Your AIs).
    */
   pendingSettingsSection: string | null;
   setPendingSettingsSection: (id: string | null) => void;
@@ -561,9 +602,47 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ pendingSettingsSection });
   },
   pendingAutomation: null,
+  messageSource: null,
+  setMessageSource: (messageSource) => {
+    set({ messageSource });
+  },
+  chats: [],
+  chatsMost: CHATS_AT_ONCE,
+  setChatsMost: (chatsMost) => {
+    set({ chatsMost });
+  },
+  refreshChats: async () => {
+    // An older computer has none.
+    if (!offersMessages()) return;
+    const most = get().chatsMost;
+    const chats = await getBackend()
+      .listChats(most)
+      .catch(() => null);
+    // The person asked for more meanwhile: that answer is on its way.
+    if (chats !== null && most === get().chatsMost)
+      set({ chats: sameOrNew(get().chats, chats) });
+  },
+  chatDrafts: {},
+  setChatDraft: (id, draft) => {
+    const { [id]: _before, ...others } = get().chatDrafts;
+    const empty = draft === null || (draft.text === '' && draft.file === null);
+    set({ chatDrafts: empty ? others : { ...others, [id]: draft } });
+  },
+  openChat: '',
+  setOpenChat: (openChat) => {
+    set({ openChat });
+  },
   setPendingAutomation: (pendingAutomation) => {
     if (pendingAutomation !== null && !mayEdit()) {
       get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
+      return;
+    }
+    if (
+      pendingAutomation?.kind === 'watcher' &&
+      pendingAutomation.preset?.kind === 'newMessage' &&
+      !offersMessages()
+    ) {
+      get().pushUiNotice({ content: OLDER_COMPUTER, variant: 'info' });
       return;
     }
     set({ pendingAutomation });
@@ -582,6 +661,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
   typedRequests: {},
   typedTasks: {},
   startingTask: false,
+  startWishes: readStartWishes(),
+  setStartWish: (workflowId, start) => {
+    set(({ startWishes }) => ({
+      startWishes: withStartWish(startWishes, workflowId, start),
+    }));
+  },
   pendingIntent: null,
   setPendingIntent: (pendingIntent) => {
     const { kind } = pendingIntent ?? {};
@@ -591,7 +676,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
       get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
       return;
     }
-    set({ pendingIntent });
+    const { view, templateQuery } = get();
+    set({
+      pendingIntent:
+        pendingIntent?.kind === 'generate' && view !== 'workflows'
+          ? { ...pendingIntent, from: { view, templateQuery } }
+          : pendingIntent,
+    });
   },
   firstResultOpen: false,
   setFirstResultOpen: (firstResultOpen) => {
@@ -601,6 +692,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
   wizardFrom: 0,
   setWizardOpen: (wizardOpen, wizardFrom = 0) => {
     set({ wizardOpen: wizardOpen && mayEdit(), wizardFrom });
+  },
+  connectAiOpen: false,
+  setConnectAiOpen: (connectAiOpen) => {
+    if (connectAiOpen && !mayEdit())
+      get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
+    else set({ connectAiOpen });
   },
   repeatsOpen: false,
   setRepeatsOpen: (repeatsOpen) => {
@@ -683,8 +780,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       notice.text ?? (typeof notice.content === 'string' ? notice.content.trim() : '');
     // The same message again (Load after choosing a repository already loaded
     // it, a save that fails twice, a poll that keeps failing) updates the
-    // visible one in place and restarts its lifetime: no stacked copies, and a
-    // focused Dismiss button keeps its focus.
+    // visible one and restarts its lifetime: no second copy, and a focused
+    // Dismiss button keeps its focus. It is the newest again, so it is in front.
     const repeats = (n: UiNotice): boolean =>
       text !== '' &&
       n.text === text &&
@@ -702,12 +799,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         (n) => n.id === next.id || !notice.group || n.group !== notice.group,
       );
       return {
-        uiNotices:
-          previous === undefined
-            ? [...kept, next]
-            : kept
-                .filter((n) => n.id === next.id || !repeats(n))
-                .map((n) => (n.id === next.id ? next : n)),
+        uiNotices: [...kept.filter((n) => n.id !== next.id && !repeats(n)), next],
       };
     });
     // The previous copy's onDismiss is not called: after a remount it belongs
@@ -719,7 +811,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   setView: (view) => {
     if (!viewAllowed(view)) {
-      get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
+      const older = view === 'conversations' && !offersMessages();
+      get().pushUiNotice({
+        content: older ? OLDER_COMPUTER : NOT_INCLUDED,
+        variant: 'info',
+      });
       return;
     }
     navigationSequence++;
@@ -752,6 +848,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         get().refreshAutomations(),
         get().refreshNotifications(),
         get().refreshLibrary(),
+        get().refreshChats(),
       ]);
       if (!pairedBrowser()) beginUiMode(get().workflows, get().runs.length);
     } catch (err) {
@@ -1565,6 +1662,9 @@ export function selectActiveWorkflow(state: AppState): StoredWorkflow | null {
 
 const NOT_INCLUDED =
   'The access of this browser does not include this. Change it on the computer, in Connected devices.';
+/** A browser can be newer than the computer that it works with. */
+const OLDER_COMPUTER =
+  'Conversations need a newer Orchevia on your computer. Update it there.';
 /** Pages that show something without changing it. */
 const SHOWN: readonly View[] = [
   'home',
@@ -1573,14 +1673,29 @@ const SHOWN: readonly View[] = [
   'workflows',
   'runs',
   'automations',
+  'conversations',
   'inbox',
   'sent',
   'records',
   'settings',
   'usage',
 ];
-/** Whether this window offers a page. A paired browser may have less access. */
+/** Whether the menu has Conversations. Only who talks with customers through
+ * Orchevia needs it, and a search finds it for everybody else. */
+export const showsConversations = ({
+  view,
+  chats,
+  watchers,
+}: Pick<AppState, 'view' | 'chats' | 'watchers'>): boolean =>
+  offersMessages() &&
+  (view === 'conversations' ||
+    chats.length > 0 ||
+    watchers.some(({ kind }) => kind === 'newMessage'));
+
+/** Whether this window offers a page. A paired browser may have less access, and
+ * its computer may be older. */
 export function viewAllowed(view: View): boolean {
+  if (view === 'conversations' && !offersMessages()) return false;
   return mayEdit() || SHOWN.includes(view);
 }
 

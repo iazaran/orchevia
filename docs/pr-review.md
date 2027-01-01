@@ -72,7 +72,7 @@ fixer. Keep subsequent reviewer prompts independent of the earlier findings.
 
 ## When reviewers disagree
 
-**What is certain** on the page of a run (v1.2.0) shows it when AI steps do not say the
+**Checks in this run** on the page of a run shows it when AI steps do not say the
 same: one says that the change is fine and another that it is not, or two report the
 same place with another severity. For each disagreement you see
 

@@ -67,6 +67,27 @@ interface Output {
   page?: boolean;
 }
 
+/** Where a field of n8n is in a result here. None when the result does not have it. */
+function placeIn({ names }: Output, path: string): string | undefined {
+  if (names === undefined) return path;
+  const [head = ''] = path.split(/[.[]/, 1);
+  const name = names.get(head);
+  return name === undefined ? undefined : `${name}${path.slice(head.length)}`;
+}
+
+/** The fields that a step picks from the result of another one. */
+interface Picks {
+  /** What n8n also turns into another type. */
+  converted: string[];
+  source: Output;
+  fields: FieldPick[];
+}
+
+/** What comes after a node. `list`: a step that works on all items as they are.
+ * `step`: one that reads single fields. `end`: nothing, so the items are the
+ * result of the run. */
+type After = 'list' | 'step' | 'end';
+
 /** Everything about one node while it is converted. */
 interface Draft {
   node: N8nFileNode;
@@ -423,6 +444,8 @@ function listChange(node: N8nFileNode): { op: DataOp; notes: string[] } | null {
 /** The values that a Set node gives, by field. `rest`: other fields go on too. */
 interface Values {
   fields: Map<string, string>;
+  /** The fields that n8n turns into a number, a yes or no, a list or an object. */
+  converted: Set<string>;
   rest: boolean;
   /** Its fields come from an expression that builds a whole object. */
   unread: boolean;
@@ -431,7 +454,14 @@ interface Values {
 function setValues(node: N8nFileNode): Values {
   const p = node.parameters;
   const fields = new Map<string, string>();
-  const rest = node.version >= 3 ? p.includeOtherFields === true : p.keepOnlySet !== true;
+  const converted = new Set<string>();
+  const rest =
+    node.version < 3
+      ? p.keepOnlySet !== true
+      : p.includeOtherFields === undefined && node.version < 3.3
+        ? // These versions say it another way, and leave out their default.
+          p.include !== 'none'
+        : p.includeOtherFields === true;
   if (textOf(p.mode) === 'raw') {
     const text = textOf(p.jsonOutput);
     try {
@@ -442,26 +472,40 @@ function setValues(node: N8nFileNode): Values {
             name,
             typeof value === 'object' ? JSON.stringify(value) : textOf(value),
           );
-      return { fields, rest, unread: !isRecord(data) };
+      return { fields, converted, rest, unread: !isRecord(data) };
     } catch {
-      return { fields, rest, unread: true };
+      return { fields, converted, rest, unread: true };
     }
   }
   const older = field(p, 'values');
   const lists = [
-    inside(p, 'assignments', 'assignments'),
-    inside(p, 'fields', 'values'),
-    ...['string', 'number', 'boolean'].map((kind) => field(older, kind)),
+    { type: '', list: inside(p, 'assignments', 'assignments') },
+    { type: '', list: inside(p, 'fields', 'values') },
+    ...['string', 'number', 'boolean'].map((type) => ({
+      type,
+      list: field(older, type),
+    })),
   ];
-  for (const one of lists.flatMap(listOf).filter(isRecord)) {
-    const value =
-      one.value ?? one.stringValue ?? one.numberValue ?? one.booleanValue ?? '';
-    fields.set(
-      textOf(one.name),
-      typeof value === 'object' ? JSON.stringify(value) : textOf(value),
-    );
-  }
-  return { fields, rest, unread: false };
+  for (const { type, list } of lists)
+    for (const one of listOf(list).filter(isRecord)) {
+      const value =
+        one.value ??
+        one.stringValue ??
+        one.numberValue ??
+        one.booleanValue ??
+        one.arrayValue ??
+        one.objectValue ??
+        '';
+      const name = textOf(one.name);
+      fields.set(name, typeof value === 'object' ? JSON.stringify(value) : textOf(value));
+      // A later field of the same name takes the place of this one. Version 1 gives
+      // each value as it is.
+      const kind = type === '' ? textOf(one.type) : type;
+      if (node.version >= 2 && /^(?:number|boolean|array|object)(?:Value)?$/.test(kind))
+        converted.add(name);
+      else converted.delete(name);
+    }
+  return { fields, converted, rest, unread: false };
 }
 
 /** The modes of Merge that only wait for both ways. */
@@ -469,6 +513,11 @@ const merges = (node: N8nFileNode): boolean =>
   ['', 'append', 'chooseBranch', 'wait', 'passThrough'].includes(
     textOf(node.parameters.mode),
   );
+const isIf = (node: N8nFileNode): boolean => shortType(node.type) === 'if';
+/** Nodes that wait for a time or for a person. */
+const isPause = (node: N8nFileNode): boolean =>
+  ['wait', 'form'].includes(shortType(node.type)) ||
+  textOf(node.parameters.operation) === 'sendAndWait';
 const isWholeAggregate = (node: N8nFileNode): boolean =>
   textOf(node.parameters.aggregate) === 'aggregateAllItemData' &&
   textOf(node.parameters.include) === '';
@@ -627,9 +676,40 @@ class Import {
   private carries(name: string): boolean {
     const node = this.file.byName.get(name);
     if (node === undefined || this.sets.has(name)) return false;
-    if (this.roles.get(name) === 'pass') return shortType(node.type) !== 'aggregate';
+    // Whatever became a step gives its own result, also a Set node.
     const step = this.steps.get(name);
-    return step?.type === 'condition' || step?.type === 'wait';
+    if (step !== undefined) return step.type === 'condition' || step.type === 'wait';
+    return this.roles.get(name) === 'pass' && shortType(node.type) !== 'aggregate';
+  }
+
+  /** What comes after a node, also behind nodes that only pass its items on.
+   * `pastChoices`: behind an If and an approval too. */
+  private after(name: string, pastChoices: boolean): Set<After> {
+    const found = new Set<After>();
+    const seen = new Set([name]);
+    const queue = [name];
+    for (let at = queue.pop(); at !== undefined; at = queue.pop()) {
+      const node = this.file.byName.get(at);
+      const links = this.file.out.get(at) ?? [];
+      const isChoice = node !== undefined && isIf(node) && !node.disabled;
+      for (const way of isChoice ? [0, 1] : [0])
+        if (!links.some(({ output }) => output === way)) found.add('end');
+      for (const { to } of links) {
+        const next = this.file.byName.get(to);
+        if (next === undefined || seen.has(to)) continue;
+        seen.add(to);
+        const isPassed = this.roles.get(to) === 'pass';
+        const isList =
+          listChange(next) !== null ||
+          ['filter', 'aggregate'].includes(shortType(next.type));
+        if (isList && !next.disabled) found.add('list');
+        else if (!isPassed) found.add('step');
+        const isWait = shortType(next.type) === 'wait' && waitSeconds(next) !== null;
+        if (isPassed || isWait || (pastChoices && (isIf(next) || isPause(next))))
+          queue.push(to);
+      }
+    }
+    return found;
   }
 
   /** The nodes whose items come to this one. */
@@ -845,12 +925,9 @@ class Import {
       if (!own.startsWith(`${output.under}.`)) return null;
       own = own.slice(output.under.length + 1);
     } else if (output.text === true) return null;
-    if (output.names !== undefined) {
-      const [head = '', ...tail] = own.split('.');
-      const name = output.names.get(head);
-      if (name === undefined) return null;
-      own = [name, ...tail].join('.');
-    }
+    const place = placeIn(output, own);
+    if (place === undefined) return null;
+    own = place;
     if (how === 'line' && direct) {
       const lines = draft.lines ?? { source: output, fields: 0 };
       if (lines.source.key === output.key) {
@@ -1048,45 +1125,42 @@ class Import {
       });
   }
 
-  /** Whether a Set node only picks fields of a list: that is a step here. */
+  /** Whether a Set node becomes a step: it only picks fields, and something needs
+   * its items as they are. Steps that read single fields take them directly. */
   private reshapes(node: N8nFileNode): boolean {
-    const values = this.sets.get(node.name);
-    if (values === undefined || values.rest || values.unread) return false;
-    const { output } = this.incoming(node.name);
-    if (
-      output === null ||
-      output.text === true ||
-      output.ticket === true ||
-      output.under !== undefined ||
-      output.count === 'one' ||
-      values.fields.size === 0
-    )
-      return false;
-    // Only when a step after it works on the list as a whole.
-    const next = (this.file.out.get(node.name) ?? []).map(({ to }) =>
-      this.file.byName.get(to),
-    );
-    return (
-      next.some(
-        (one) =>
-          one !== undefined &&
-          (listChange(one) !== null || shortType(one.type) === 'filter'),
-      ) && this.picks(values, output) !== null
-    );
+    if (!this.sets.has(node.name)) return false;
+    // An If or an approval at the end does not give a result of its own.
+    const after = this.after(node.name, true);
+    return (after.has('list') || after.has('end')) && this.picks(node) !== null;
   }
 
-  private picks(values: Values, output: Output): FieldPick[] | null {
-    const picks: FieldPick[] = [];
+  /** The fields that a Set node picks from the step before, when it does nothing
+   * else and that step gives records. */
+  private picks(node: N8nFileNode): Picks | null {
+    const values = this.sets.get(node.name);
+    const { output: source } = this.incoming(node.name);
+    if (
+      values === undefined ||
+      values.rest ||
+      values.unread ||
+      values.fields.size === 0 ||
+      source === null ||
+      source.text === true ||
+      source.ticket === true ||
+      source.under !== undefined ||
+      // n8n takes only the first item then.
+      (node.executeOnce && source.count !== 'one')
+    )
+      return null;
+    const fields: FieldPick[] = [];
     for (const [to, value] of values.fields) {
       const path = value.startsWith('=') ? plainField(value) : null;
-      if (path === null || /[.[\]]/.test(to)) return null;
-      const [head = '', ...tail] = path.split('.');
-      const name = output.names === undefined ? head : output.names.get(head);
-      if (name === undefined) return null;
-      const from = [name, ...tail].join('.');
-      picks.push(from === to ? { from } : { from, to });
+      const from = path === null ? undefined : placeIn(source, path);
+      if (from === undefined || to === '' || to.trim() !== to || /[.[\]]/.test(to))
+        return null;
+      fields.push(from === to ? { from } : { from, to });
     }
-    return picks;
+    return { source, fields, converted: [...values.converted] };
   }
 
   /** A node that is no step: its neighbours are joined. */
@@ -1099,22 +1173,29 @@ class Import {
           `Disabled node "${node.name}" was left out. n8n goes past it too, with the same data.`,
         ],
       });
-    else if (values !== undefined)
+    else if (values !== undefined) {
+      const after = this.after(node.name, false);
+      const lost = after.has('end') ? this.lostAtTheEnd(node, values) : null;
       this.line(node, {
-        result: values.unread ? 'unsupported' : 'different',
-        notes: values.unread
-          ? [
-              'It builds its fields with an n8n expression that Orchevia cannot follow. The steps that need them stop the run.',
-            ]
-          : [
-              'It is not a step of its own. The steps after it use its values directly.',
-              'A fixed value became a question at the start of a run, with this value as its answer. You can change it there.',
-              ...this.valueNotes(node, values),
-            ],
+        result: values.unread || lost?.isWrong === true ? 'unsupported' : 'different',
+        notes: [
+          ...(values.unread
+            ? [
+                'It builds its fields with an n8n expression that Orchevia cannot follow. The steps that need them stop the run.',
+              ]
+            : after.has('step') || after.has('list')
+              ? [
+                  'It is not a step of its own. The steps after it use its values directly.',
+                  'A fixed value became a question at the start of a run, with this value as its answer. You can change it there.',
+                ]
+              : ['It is not a step of its own in Orchevia.']),
+          ...(lost?.notes ?? []),
+          ...(values.unread ? [] : this.valueNotes(node, values)),
+        ],
         gives: { as: 'items' },
         apart: 'It is not a step of its own in Orchevia.',
       });
-    else if (short === 'aggregate')
+    } else if (short === 'aggregate')
       this.line(node, {
         result: 'different',
         notes: ['It is not a step of its own. A step here gets the whole list anyway.'],
@@ -1135,6 +1216,27 @@ class Import {
             : [`Placeholder "${node.name}" was left out: ${clip(text, 1_000)}`],
       });
     }
+  }
+
+  /** What a run that ends after a Set node does not have, when the node is no
+   * step. `isWrong`: the result has other fields than in n8n. */
+  private lostAtTheEnd(
+    node: N8nFileNode,
+    { rest, unread, fields }: Values,
+  ): { isWrong: boolean; notes: string[] } | null {
+    if (rest && !unread && fields.size === 0) return null;
+    const origins = this.origins(node.name);
+    const isFirst = origins.every((name) => this.roles.get(name) === 'trigger');
+    // A text has no fields that could come back.
+    const isText = this.incomingFrom(origins).output?.text === true;
+    const notes = [
+      'When the run ends here, the result is that of the step before. What this node changes is not in it.',
+    ];
+    if (!rest && !isFirst && !isText)
+      notes.push(
+        'Fields that n8n leaves out here are still in that result. To leave them out too, end with the step “Work on a list” and choose “Keep only some fields”.',
+      );
+    return { isWrong: !isText, notes };
   }
 
   /** The values of a Set node that Orchevia cannot take over as they are. */
@@ -1263,7 +1365,8 @@ class Import {
         draft,
         `This node comes from somebody other than n8n (${kindName(node.type)}). Orchevia does not run it. Use another step that does the same.`,
       );
-    if (this.sets.has(node.name)) return this.pickStep(draft);
+    const picked = this.picks(node);
+    if (picked !== null) return this.pickStep(draft, picked);
     if (AI_ANSWERS.has(short) && node.type.startsWith('@n8n/')) return this.ai(draft);
     if (OTHER_AI.has(short)) return this.stop(draft, AI_INSTEAD);
     switch (short) {
@@ -1307,13 +1410,7 @@ class Import {
       case 'executeWorkflow':
         return this.subWorkflow(draft);
     }
-    if (
-      short === 'wait' ||
-      short === 'form' ||
-      (CHAT.has(short) && textOf(p.operation) === 'sendAndWait') ||
-      textOf(p.operation) === 'sendAndWait'
-    )
-      return this.pause(draft);
+    if (isPause(node)) return this.pause(draft);
     if (isChatMessage(node)) return this.message(draft);
     const change = listChange(node);
     if (change !== null) return this.list(draft, change);
@@ -1452,15 +1549,12 @@ class Import {
     const by = 'field' in op ? op.field : op.op === 'take' ? op.path : undefined;
     let own: DataOp = op;
     if (output?.names !== undefined && by !== undefined) {
-      const [head = '', ...tail] = by.split('.');
-      const name = output.names.get(head);
-      if (name === undefined) draft.unread.push(by);
-      else {
-        const path = [name, ...tail].join('.');
+      const path = placeIn(output, by);
+      if (path === undefined) draft.unread.push(by);
+      else
         own = (
           op.op === 'take' ? { op: 'take', path } : { ...op, field: path }
         ) as DataOp;
-      }
     }
     if (output?.under !== undefined && op.op === 'take')
       if (op.path.startsWith(`${output.under}.`))
@@ -1493,9 +1587,10 @@ class Import {
 
   /** The names that the fields of a list have here. */
   private renamed(op: DataOp, output: Output | null): { rename?: [string, string][] } {
-    return output?.names === undefined || op.op === 'take'
+    const names = [...(output?.names ?? [])];
+    return op.op === 'take' || names.every(([from, to]) => from === to)
       ? {}
-      : { rename: [...output.names] };
+      : { rename: names };
   }
 
   /** n8n stops when a list is empty. Here a condition asks for that. */
@@ -1514,15 +1609,22 @@ class Import {
     });
   }
 
-  private pickStep(draft: Draft): Made {
+  private pickStep(draft: Draft, { source, fields, converted }: Picks): Made {
     const { node, key } = draft;
-    const values = this.sets.get(node.name);
-    const { output } = this.incoming(node.name);
-    const fields =
-      (values !== undefined && output !== null && this.picks(values, output)) || [];
     this.sets.delete(node.name);
     draft.seen = new Set(expressionsIn(node.parameters));
     draft.notes.push('A field that is missing is empty here. n8n leaves it out.');
+    if (converted.length > 0)
+      draft.notes.push(
+        `n8n changes the type of ${converted.join(', ')}, such as from the text "12" to the number 12. Here each value stays as it is.`,
+      );
+    // Lines of plain text would become empty records.
+    const isPage = source.page === true && fields.some(({ from }) => from === 'data');
+    if (isPage)
+      draft.notes.push(
+        'When the answer is not JSON, the run stops here. n8n puts such an answer into the field “data”.',
+      );
+    const isList = source.count === 'many' || source.first === true;
     return {
       step: {
         key,
@@ -1530,14 +1632,21 @@ class Import {
         label: node.name,
         config: {
           data: {
-            source: `{{node.${output?.key ?? ''}.output}}`,
+            source: `{{node.${source.key}.output}}`,
+            ...(isPage && { read: 'json' as const }),
             changes: [{ op: 'fields', fields }],
           },
         },
       },
       result: 'same',
-      output: { count: output?.count ?? 'unknown', whole: [] },
-      gives: { as: 'items', ...(output?.count === 'many' && { list: true }) },
+      output: {
+        count: source.count,
+        whole: [],
+        // Every other field is gone, so nothing after it can read one.
+        names: new Map(fields.map(({ from, to = from }) => [to, to])),
+        ...(source.first === true && { first: true }),
+      },
+      gives: { as: 'items', ...(isList && { list: true }) },
     };
   }
 
@@ -1677,11 +1786,10 @@ class Import {
     const { logic, tests, other } = readTests(node);
     const changes = tests.flatMap((test): DataOp[] => {
       const path = plainField(test.left);
-      const [head = '', ...tail] = (path ?? '').split('.');
-      const name = output.names === undefined ? head : output.names.get(head);
+      const own = path === null ? undefined : placeIn(output, path);
       const known = KEEPS.get(test.op);
       const empty = test.right === '' && KEEPS_EMPTY.get(test.op);
-      if (path === null || name === undefined || name === '' || known === undefined) {
+      if (own === undefined || known === undefined) {
         other.push(
           `n8n keeps items where ${shown(test.left)} passes a test that Orchevia cannot do on a list.`,
         );
@@ -1689,10 +1797,10 @@ class Import {
       }
       return [
         empty
-          ? { op: 'keep', field: [name, ...tail].join('.'), test: empty }
+          ? { op: 'keep', field: own, test: empty }
           : {
               op: 'keep',
-              field: [name, ...tail].join('.'),
+              field: own,
               test: known,
               value: inert(test.right),
               // A list compares numbers as numbers, and these are texts.

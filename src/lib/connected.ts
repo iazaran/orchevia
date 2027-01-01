@@ -264,6 +264,7 @@ function outline(w: Workflow): Pick<SharePreview, 'graph' | 'eligible'> {
       rules.length === 1 &&
       rule !== undefined &&
       clauseOp(rule) === 'equals' &&
+      rule.variable !== true &&
       inputs.some((item) => item.name === input && item.options.includes(rule.right))
         ? { input, equals: rule.right }
         : null;

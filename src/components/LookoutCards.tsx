@@ -18,29 +18,58 @@ const CARDS: { kind: PlaceKind; icon: IconName; title: string; hint: string }[] 
   },
 ];
 
-/** Two things that work at once, for people who start with Orchevia. */
-export function LookoutCards(): React.JSX.Element {
-  const open = useAppStore((s) => s.setLookout);
+function Card({
+  icon,
+  title,
+  hint,
+  onOpen,
+}: {
+  icon: IconName;
+  title: string;
+  hint: string;
+  onOpen: () => void;
+}): React.JSX.Element {
   return (
-    <section aria-label="Useful without setup" className="lookout-cards">
-      {CARDS.map(({ kind, icon, title, hint }) => (
-        <button
-          key={kind}
-          type="button"
-          className="home-card lookout-card"
-          onClick={() => {
-            open({ kind });
-          }}
-        >
-          <span className="lookout-card-icon" aria-hidden="true">
-            <Icon name={icon} size={20} />
-          </span>
-          <span>
-            <strong>{title}</strong>
-            <span className="field-hint">{hint}</span>
-          </span>
-        </button>
-      ))}
+    <button type="button" className="home-card lookout-card" onClick={onOpen}>
+      <span className="lookout-card-icon" aria-hidden="true">
+        <Icon name={icon} size={20} />
+      </span>
+      <span>
+        <strong>{title}</strong>
+        <span className="field-hint">{hint}</span>
+      </span>
+    </button>
+  );
+}
+
+/** Things that work at once, for people who start with Orchevia. */
+export function LookoutCards({ advisor }: { advisor: boolean }): React.JSX.Element {
+  const open = useAppStore((s) => s.setLookout);
+  const setView = useAppStore((s) => s.setView);
+  return (
+    <section aria-labelledby="home-begin-title">
+      <h2 id="home-begin-title" className="section-title">
+        Useful without setup
+      </h2>
+      <div className="lookout-cards">
+        {advisor && (
+          <Card
+            icon="search"
+            title="What could Orchevia do for you?"
+            hint="Show it a folder or a table, or describe how you work. It tells you what repeats."
+            onOpen={() => setView('advisor')}
+          />
+        )}
+        {CARDS.map(({ kind, icon, title, hint }) => (
+          <Card
+            key={kind}
+            icon={icon}
+            title={title}
+            hint={hint}
+            onOpen={() => open({ kind })}
+          />
+        ))}
+      </div>
     </section>
   );
 }

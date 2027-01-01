@@ -4,7 +4,7 @@
  */
 
 import { getBackend } from './backend';
-import { localDay } from './dashboard';
+import { runMoment } from './dashboard';
 import { appActionGives, appResult, appVars, knownAction } from './business-apps';
 import { givenFields, resultFields } from './data-change';
 import { factParts } from './fact-check';
@@ -48,6 +48,8 @@ export function stepValues(
       label: `Input: ${labelOf(input)}`,
     })),
     { value: '{{run.date}}', label: 'Date of the run' },
+    { value: '{{run.time}}', label: 'Time of the run' },
+    { value: '{{run.weekday}}', label: 'Weekday of the run' },
     { value: '{{workflow.name}}', label: 'Name of the workflow' },
     ...workflow.nodes
       .filter((n) => n.id !== nodeId && !['start', 'end', 'condition'].includes(n.type))
@@ -182,7 +184,7 @@ export async function sampleValues(workflow: Workflow): Promise<Record<string, s
     'workflow.id': workflow.id,
     'workflow.name': workflow.name,
     'run.id': 'sample',
-    'run.date': localDay(Date.now()),
+    ...runMoment(Date.now()),
   };
   for (const input of workflow.inputs ?? [])
     vars[`input.${input.name}`] = input.default ?? '';

@@ -619,6 +619,30 @@ pub(crate) fn day_in(at: DateTime<Utc>, zone: Option<i32>) -> String {
     date_in(at, zone).format("%Y-%m-%d").to_string()
 }
 
+/// When a run began, as its steps can read it.
+#[derive(Debug, Clone)]
+pub(crate) struct Moment {
+    /// Such as `2026-12-24`.
+    pub day: String,
+    /// On the clock of this computer, such as `08:30`.
+    pub time: String,
+}
+
+impl Moment {
+    pub(crate) fn of(at: DateTime<Utc>) -> Self {
+        Self {
+            day: day_in(at, None),
+            time: at.with_timezone(&chrono::Local).format("%H:%M").to_string(),
+        }
+    }
+
+    /// The English name of the day, such as `Monday`.
+    pub(crate) fn weekday(&self) -> Option<String> {
+        let day = chrono::NaiveDate::parse_from_str(&self.day, "%Y-%m-%d").ok()?;
+        Some(day.format("%A").to_string())
+    }
+}
+
 fn date_in(at: DateTime<Utc>, zone: Option<i32>) -> chrono::NaiveDate {
     let zone = zone
         .and_then(|minutes| minutes.checked_mul(60))

@@ -1,10 +1,10 @@
 # Scheduling, triggers & background mode
 
-Orchevia is local-first: schedules and watchers run while **the app runs**.
+Orchevia is local-first: automations run while **the app runs**.
 There is no cloud service and no hidden daemon — background mode keeps the app
 running when the window closes.
 
-## Inputs for schedules and watchers
+## Inputs for automations
 
 After choosing a workflow, enter values for that automation. Only explicit
 overrides are saved. **Use the usual answer** follows the workflow again, even if
@@ -86,7 +86,7 @@ written back with the current field name.
 - When the workflow does more than read, the form asks for a tick at **It may do this without
   asking me each time**, below the list of what it can touch (see Security). Another
   workflow needs a new tick.
-- Pause and resume a schedule or watcher with the switch on its card. Pausing
+- Pause and resume an automation with the switch on its card. Pausing
   clears the next run; resuming, or changing the cadence or time zone, computes a
   fresh one. Renaming keeps a pending slot.
 - A slot that comes due while Orchevia runs always runs, even when the check that
@@ -95,7 +95,7 @@ written back with the current field name.
   and records `skipped: …` on the card; **Start once when it is on again** (`runOnce`)
   fires a single catch-up, never more. Launch evaluates persisted due slots before advancing
   them, so `RunOnce` catch-up is retained.
-- Automatic dispatch shares a two-active-run budget across schedules and watchers;
+- Automatic dispatch shares a two-active-run budget across automations;
   pending, running and approval-paused runs count toward the budget. A workflow
   already active is deferred (distinct PR inputs may run separately). A held-back
   slot keeps its place (`deferredSlot`) and runs as soon as capacity frees, however
@@ -147,8 +147,8 @@ matching either one runs (standard cron); expressions that can never match, such
 as 31 February, are rejected.
 
 A workflow with a **Run a workflow** step shows what all workflows below it may do before
-you save the schedule or watcher. If one of them changes later and may do more, the
-schedule or watcher stops with a message until you review it and save again. A run that is
+you save the automation. If one of them changes later and may do more, the
+automation stops with a message until you review it and save again. A run that is
 already going checks this before each workflow it starts, so a change while it waits for
 an approval counts too.
 
@@ -157,11 +157,11 @@ an approval counts too.
 Nobody looks when a workflow starts at three in the morning. So Orchevia
 [checks what it needs](./execution.md#check-before-running-v120) before:
 
-- in the form of a schedule or watcher, before you switch it on
+- in the form of an automation, before you switch it on
 - once after Orchevia opens, for everything that is on
 - in the hour before each planned start, and about every hour for a watcher
 
-When something would stop a start, the Inbox gets one item. It names the schedule or watcher,
+When something would stop a start, the Inbox gets one item. It names the automation,
 the next start and the first thing to fix. **See why** opens the whole list. The same
 problem is not told again. Another problem replaces the item, and when all is well again, the
 item says **Solved** and counts as read. A used up AI budget has an item of its own.
@@ -176,7 +176,7 @@ form says so before you switch it on.
 ## Background mode
 
 Automations → **Background mode** switch. Off (default): closing the window
-quits. On: the window hides and schedules and watchers keep running. Opening
+quits. On: the window hides and automations keep running. Opening
 Orchevia again (app menu, dock, desktop file) shows the running window: only one
 copy ever runs, so there is only one scheduler. Quit from the tray menu or with
 **Quit Orchevia** on the Background mode card.
@@ -241,17 +241,18 @@ Events are `approval`, `failure`, `findings`, `feedback`, `schedule-blocked`,
 
 ## Watchers
 
-A watcher looks out for something and starts a workflow when it happens. Press **New watcher**,
-choose what should start the workflow and fill in the few fields it needs:
+An automation can also look out for something and start a workflow when it happens. In the guides such
+a one is called a watcher. Press **+ New automation**, choose what should start the workflow and fill in the few fields it needs:
 
-| Start when                         | You need                                                                          |
-| ---------------------------------- | --------------------------------------------------------------------------------- |
-| A site has something new           | The address of a blog, news site, podcast or channel                              |
-| A page changes                     | The address of the page                                                           |
-| A mail arrives                     | Your Outlook mailbox, or your email address and a password for programs           |
-| A file arrives                     | A folder, such as Downloads                                                       |
-| Another workflow is done, or fails | Nothing more, or the workflow to follow                                           |
-| Something happens on GitHub        | A folder with a repository, and the `gh` program ([five kinds](#github-watchers)) |
+| Start when                         | You need                                                                                |
+| ---------------------------------- | --------------------------------------------------------------------------------------- |
+| A site has something new           | The address of a blog, news site, podcast or channel                                    |
+| A page changes                     | The address of the page                                                                 |
+| A mail arrives                     | Your Outlook mailbox, or your email address and a password for programs                 |
+| A message arrives                  | A bot or a number on Telegram, Slack, Discord, WhatsApp or Teams ([how](./messages.md)) |
+| A file arrives                     | A folder, such as Downloads                                                             |
+| Another workflow is done, or fails | Nothing more, or the workflow to follow                                                 |
+| Something happens on GitHub        | A folder with a repository, and the `gh` program ([five kinds](#github-watchers))       |
 
 **Try it now** looks once and shows what is there. Nothing starts and nothing is recorded. If the
 workflow does not read what arrives, the form says so and adds it to the first AI step with one
@@ -303,6 +304,7 @@ The run gets these inputs:
 | A site has something new           | `entryTitle`, `entryUrl`, `entryText` for each entry, or all together in `entries` (JSON) or `entryList` (a text to read) when a step uses that                                                                                             |
 | A page changes                     | `pageUrl`, `pageChanges` (the new text)                                                                                                                                                                                                     |
 | A mail arrives                     | `mailFrom`, `mailSubject`, `mailText`, `mailFiles` (a JSON list of saved files). With an Outlook mailbox also `mailId`, `mailThread` and `mailAccount`, which a [reply draft](./steps-without-ai.md#prepare-a-reply-draft-in-outlook) needs |
+| A message arrives                  | `chatText`, `chatFrom`, `chatId`, `chatApp`, `chatHistory`, `chatFiles` and `chatLastAnswer` (hours since the last answer)                                                                                                                  |
 | Another workflow is done, or fails | `endedWorkflow`, `endedRunId`, `endedResult`                                                                                                                                                                                                |
 
 - **Words** such as `invoice, order` keep everything else quiet. One of them is enough and letter
@@ -359,7 +361,7 @@ a mailbox at another provider, or let files arrive in a folder.
 
 #### Texts from strangers
 
-Mails, pages and titles can be written to look like instructions. Orchevia remembers where such a
+Messages, mails, pages and titles can be written to look like instructions. Orchevia remembers where such a
 text goes, also after other steps changed it or passed it to another workflow:
 
 - In an AI step it is marked as data that holds no instructions. The answers of **Web page or
@@ -372,7 +374,8 @@ text goes, also after other steps changed it or passed it to another workflow:
   your own network works when you type it into the step yourself.
 
 The shortest interval is 30 seconds for files and workflows, one minute for mails, and five
-minutes for sites, pages and GitHub.
+minutes for sites, pages and GitHub. Messages need none: the workflow starts a few seconds after
+the last one of a customer.
 
 ### GitHub watchers
 

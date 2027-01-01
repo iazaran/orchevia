@@ -2,13 +2,18 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { choiceTitle, findAppChoices } from '../lib/app-choices';
 import { startWithAction } from '../lib/app-start';
 import { appNames } from '../lib/app-words';
-import { availableApps, type BusinessApp } from '../lib/business-apps';
+import {
+  availableApps,
+  isOwnApp,
+  offersMessages,
+  type BusinessApp,
+} from '../lib/business-apps';
 import { findable, shown, t } from '../lib/language';
 import { mergeActiveRuns, runPriority, unfinished } from '../lib/dashboard';
 import { formatTime } from '../lib/time';
 import { statusWords } from '../lib/run-status';
 import { errorMessage } from '../lib/errors';
-import { mayEdit, mayRun } from '../lib/backend';
+import { mayEdit, mayRun, pairedBrowser } from '../lib/backend';
 import { useAppStore, viewAllowed, type View } from '../store';
 import { BrandIcon } from './BrandIcon';
 import { confirmDialog } from './ConfirmDialog';
@@ -41,11 +46,12 @@ export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'runs', label: 'Runs', icon: 'runs' },
   { id: 'automations', label: 'Automations', icon: 'automations' },
   { id: 'assistants', label: 'Assistants', icon: 'briefcase' },
+  { id: 'conversations', label: 'Conversations', icon: 'chat' },
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },
   { id: 'sent', label: 'Sent and changed', icon: 'inbox' },
   { id: 'records', label: 'Entries for your tables', icon: 'inbox' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
-  { id: 'agents', label: 'AI agents', icon: 'agents' },
+  { id: 'agents', label: 'Your AIs', icon: 'agents' },
   { id: 'apps', label: 'Apps', icon: 'plug' },
   { id: 'keys', label: 'Keys', icon: 'key' },
   { id: 'websites', label: 'Websites', icon: 'compass' },
@@ -55,8 +61,15 @@ export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'usage', label: 'Usage & costs', icon: 'usage' },
 ];
 
-/** Old page names people may still type. */
+/** Everyday words for a page, and old names people may still type. */
 const VIEW_KEYWORDS: Partial<Record<View, string>> = {
+  home: 'start dashboard task do now ask overview today',
+  workflows: 'steps routine process build change edit automation',
+  templates: 'examples ready made library ideas',
+  runs: 'history results reports log what happened answer approve waiting failed',
+  automations:
+    'schedule timer time clock every day week repeat by itself start stop pause turn off switch trigger watch mail folder',
+  inbox: 'notifications news messages approve waiting needs me',
   advisor:
     'advisor automate repeat find ideas save time potential estimate mailbox folder process',
   assistants:
@@ -64,16 +77,96 @@ const VIEW_KEYWORDS: Partial<Record<View, string>> = {
   sent: 'messages comments files record log history outside actions twice',
   records:
     'records review invoices orders csv duplicates changed missing unclear exceptions',
-  agents: 'agents profiles settings cli permissions abilities setup check',
-  apps: 'connections environment mcp servers integrations settings',
+  agents:
+    'agents profiles settings cli permissions abilities setup check connect model claude codex chatgpt gemini',
+  apps: 'connections connect environment mcp servers integrations settings accounts mail calendar',
   keys: 'api key token secret password credentials services settings',
   websites: 'website export list table scrape sign in browser portal settings',
   tools: 'connections environment tools git gh media workspace folder settings',
-  settings: 'preferences theme general setup version updates about diagnostics',
-  memory: 'settings',
-  runMemory: 'settings',
-  usage: 'settings cost tokens',
+  settings: 'preferences options theme general setup version updates about diagnostics',
+  memory: 'settings project knowledge rules commands',
+  runMemory: 'settings remember notes',
+  usage: 'settings cost tokens money price bill spend plans',
 };
+
+/** Parts of a page that people look for by name. */
+const PLACES: {
+  /** The id of its heading or card. */
+  section: string;
+  view: View;
+  label: string;
+  icon: IconName;
+  keywords: string;
+  allowed?: () => boolean;
+}[] = [
+  {
+    section: 'settings-language',
+    view: 'settings',
+    label: 'Language',
+    icon: 'settings',
+    keywords: 'settings translate english french dutch german spanish',
+  },
+  {
+    section: 'settings-look',
+    view: 'settings',
+    label: 'Appearance',
+    icon: 'palette',
+    keywords: 'settings dark light theme mode night colors look simple advanced',
+  },
+  {
+    section: 'settings-messages-title',
+    view: 'apps',
+    label: 'Messages',
+    icon: 'inbox',
+    keywords:
+      'settings connect chat whatsapp telegram slack discord teams bot customers reply',
+    allowed: offersMessages,
+  },
+  {
+    section: 'settings-mailboxes-title',
+    view: 'apps',
+    label: 'Mailboxes',
+    icon: 'inbox',
+    keywords: 'settings connect mailbox mail email account outlook gmail imap',
+  },
+  {
+    section: 'settings-connected',
+    view: 'settings',
+    label: 'Connected devices',
+    icon: 'plug',
+    keywords: 'settings connect phone tablet browser web pair remote away',
+  },
+  {
+    section: 'settings-privacy',
+    view: 'settings',
+    label: 'What may leave this computer',
+    icon: 'shield',
+    keywords: 'settings privacy personal data protect hide names',
+  },
+  {
+    section: 'settings-backup',
+    view: 'settings',
+    label: 'Backup',
+    icon: 'history',
+    keywords: 'settings save copy restore export move new computer',
+    allowed: () => pairedBrowser() === null,
+  },
+  {
+    section: 'settings-updates',
+    view: 'settings',
+    label: 'Updates',
+    icon: 'redo',
+    keywords: 'settings new version upgrade install',
+  },
+  {
+    section: 'usage-budget',
+    view: 'usage',
+    label: 'Monthly budget',
+    icon: 'usage',
+    keywords: 'settings limit money costs spend',
+    allowed: mayEdit,
+  },
+];
 
 /** Every word of the query appears in the label, group or keywords. */
 export function paletteMatches(command: PaletteCommand, query: string): boolean {
@@ -84,6 +177,9 @@ export function paletteMatches(command: PaletteCommand, query: string): boolean 
     .toLowerCase();
   return words.every((word) => text.includes(word));
 }
+
+const namedSo = (command: PaletteCommand, query: string): boolean =>
+  paletteMatches({ ...command, group: '', keywords: '' }, query);
 
 const MAX_RESULTS = 40;
 /** How many ready actions show when no app is named. */
@@ -98,7 +194,12 @@ const appCommand = (app: BusinessApp): PaletteCommand => ({
   app,
   keywords: [app.about, app.words, ...appNames(app.id)].join('\n'),
   run: () => {
-    useAppStore.getState().setAppsOpen(app.id);
+    const store = useAppStore.getState();
+    if (!isOwnApp(app)) store.setAppsOpen(app.id);
+    else {
+      store.setOpenChat('');
+      store.setView('conversations');
+    }
   },
 });
 
@@ -130,6 +231,20 @@ export function CommandPalette({
     };
     const names = new Map(workflows.map((w) => [w.id, w.name]));
     const all: (PaletteCommand | false)[] = [
+      // The part of a page comes before the page.
+      ...PLACES.filter(
+        ({ view, allowed }) => viewAllowed(view) && (allowed === undefined || allowed()),
+      ).map(({ section, view, label, icon, keywords }) => ({
+        id: `place-${section}`,
+        label,
+        group: 'Settings',
+        icon,
+        keywords,
+        run: () => {
+          store().setPendingSettingsSection(section);
+          go(view);
+        },
+      })),
       ...PALETTE_VIEWS.filter((view) => viewAllowed(view.id)).map((view) => ({
         id: `view-${view.id}`,
         label: view.label,
@@ -140,6 +255,16 @@ export function CommandPalette({
           go(view.id);
         },
       })),
+      mayEdit() && {
+        id: 'action-connect-ai',
+        label: 'Connect an AI',
+        group: 'Action',
+        icon: 'agents' as const,
+        keywords: 'add install sign in model claude codex chatgpt gemini',
+        run: () => {
+          store().setConnectAiOpen(true);
+        },
+      },
       mayEdit() && {
         id: 'action-new',
         label: 'New workflow',
@@ -366,8 +491,15 @@ export function CommandPalette({
     // With nothing typed, show places and actions, not every workflow twice.
     const shown =
       trimmed === ''
-        ? found.filter((c) => c.group !== 'Template' && c.app === undefined)
-        : found;
+        ? found.filter(
+            (c) =>
+              c.group !== 'Template' && c.group !== 'Settings' && c.app === undefined,
+          )
+        : // What is called so comes before what only has to do with it.
+          [
+            ...found.filter((c) => namedSo(c, trimmed)),
+            ...found.filter((c) => !namedSo(c, trimmed)),
+          ];
     const draft: PaletteCommand[] =
       trimmed.length >= 8 && mayEdit()
         ? [
@@ -398,8 +530,8 @@ export function CommandPalette({
             },
             {
               id: 'action-draft',
-              label: `Draft a workflow: “${trimmed}”`,
-              group: 'Generate',
+              label: `Build with AI: “${trimmed}”`,
+              group: 'Build with AI',
               icon: 'sparkle',
               run: () => {
                 useAppStore

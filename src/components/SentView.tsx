@@ -35,8 +35,8 @@ export function SentView(): React.JSX.Element {
           >
             {busy ? 'Loading…' : 'Refresh'}
           </button>
-          <button className="btn btn-ghost" onClick={() => setView('inbox')}>
-            Inbox <span aria-hidden="true">→</span>
+          <button className="btn btn-ghost" onClick={() => setView('runs')}>
+            Runs <span aria-hidden="true">→</span>
           </button>
         </div>
       </div>
@@ -46,7 +46,7 @@ export function SentView(): React.JSX.Element {
             {wrong}
           </Notice>
         )}
-        <div className="sent-filter">
+        <div className="sent-filter" data-help="sent-filter">
           <Segmented
             label="Which ones"
             value={uncertain ? 'uncertain' : 'all'}

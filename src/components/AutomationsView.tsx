@@ -19,6 +19,7 @@ import {
   type Schedule,
   type Watcher,
 } from '../lib/scheduler';
+import { isAboutChat } from '../lib/inbox';
 import { readLocal, writeLocal } from '../lib/storage';
 import { formatTime } from '../lib/time';
 import { scheduleWhen } from '../lib/time-zones';
@@ -79,7 +80,7 @@ function asksAboutPause(watcher: Watcher): boolean {
 /** What closing the window does, given background mode and the tray. */
 function backgroundHint(on: boolean, desktop: DesktopInfo | null): string {
   if (!on)
-    return 'Closing the window quits Orchevia, so schedules and watchers stop until you open it again.';
+    return 'Closing the window quits Orchevia, so automations stop until you open it again.';
   if (desktop?.trayAvailable === true)
     return 'Closing the window keeps Orchevia running in the tray. Use the tray icon to show or quit it.';
   if (desktop?.trayAvailable === false)
@@ -93,9 +94,9 @@ function loginHint(
   background: boolean,
   platform: string | undefined,
 ): string {
-  if (!on) return 'After a restart, schedules and watchers wait until you open Orchevia.';
+  if (!on) return 'After a restart, automations wait until you open Orchevia.';
   const starts = background
-    ? 'Orchevia starts without a window and continues your schedules and watchers.'
+    ? 'Orchevia starts without a window and continues your automations.'
     : 'Orchevia opens its window. Turn on the switch above to start without one.';
   // macOS has its own switch for each app, which wins and which no app can read.
   return platform === 'macos'
@@ -125,6 +126,15 @@ function overdueNote(schedule: Schedule): string | null {
     : 'It starts with the next look, within a minute, unless a limit holds it.';
 }
 
+/** What the last look brought, or why there is none yet. */
+function lastResult({ enabled, kind, lastResult }: Watcher): string {
+  if (lastResult !== undefined) return lastResult;
+  if (!enabled) return kind === 'newMessage' ? 'Nothing yet' : 'never checked';
+  return kind === 'newMessage'
+    ? 'Waiting for the first message'
+    : 'Waiting for first check';
+}
+
 /** A form that another page began opens this page anew, also when it is open. */
 export function AutomationsView(): React.JSX.Element {
   const pending = useAppStore((s) => s.pendingAutomation);
@@ -140,7 +150,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
   const watchers = useAppStore((s) => s.watchers);
   const workflows = useAppStore((s) => s.workflows);
   const notifications = useAppStore((s) => s.notifications);
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadCount = notifications.filter((n) => !n.read && !isAboutChat(n)).length;
   const setView = useAppStore((s) => s.setView);
   const setTemplateDomain = useAppStore((s) => s.setTemplateDomain);
   const setLookout = useAppStore((s) => s.setLookout);
@@ -209,11 +219,14 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
   }, []);
 
   const [firstWorkflow] = workflows;
-  const newSchedule = (): void => {
-    if (firstWorkflow !== undefined) setEditingSchedule(emptySchedule(firstWorkflow));
+  const newSchedule = (workflowId: string | undefined): void => {
+    const workflow = workflows.find(({ id }) => id === workflowId) ?? firstWorkflow;
+    if (workflow !== undefined) setEditingSchedule(emptySchedule(workflow));
   };
+  // With more than one workflow, the person says which of them it is.
   const newWatcher = (): void => {
-    if (firstWorkflow !== undefined) setEditingWatcher(emptyWatcher(firstWorkflow.id));
+    if (firstWorkflow !== undefined)
+      setEditingWatcher(emptyWatcher(workflows.length === 1 ? firstWorkflow.id : ''));
   };
   // Another page saved the workflow before it opened this form.
   const closeForm = (): void => {
@@ -250,6 +263,9 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     return lookAgain(() => void refreshAutomations(), 5000);
   }, [refreshAutomations]);
 
+  /** Workflows offers to set up a start until there is one. */
+  const startIsSetUp = (workflowId: string): void =>
+    useAppStore.getState().setStartWish(workflowId, null);
   // A problem is shown in the form, where it can be corrected.
   const saveSchedule = async (schedule: Schedule): Promise<void> => {
     const checked = await replacement(schedule, editingSchedule, () =>
@@ -257,6 +273,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     );
     if (!checked) throw new Error(KEPT_NEWER);
     await getBackend().saveSchedule(schedule, checked.expected);
+    startIsSetUp(schedule.workflowId);
     setEditingSchedule(null);
     setMessage(
       schedule.enabled
@@ -277,6 +294,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
         { ...watcher, enabled: false },
         checked.expected,
       );
+      startIsSetUp(watcher.workflowId);
       setEditingWatcher(null);
       reload();
       resumeWatcher(saved);
@@ -290,6 +308,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
       compared === undefined ? watcher : { ...watcher, enabled: false },
       checked.expected,
     );
+    startIsSetUp(watcher.workflowId);
     setEditingWatcher(null);
     if (compared !== undefined) {
       await handOver
@@ -300,10 +319,12 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     }
     setMessage(
       !watcher.enabled
-        ? `Saved watcher '${watcher.name}'. It is off.`
-        : recordsFirst(watcher.kind) && watcher.startWithNewest !== true
-          ? `Saved watcher '${watcher.name}'. It first records what is already there.`
-          : `Saved watcher '${watcher.name}'. The first check comes now.`,
+        ? `Saved automation '${watcher.name}'. It is off.`
+        : watcher.kind === 'newMessage'
+          ? `Saved automation '${watcher.name}'. The next message starts a run.`
+          : recordsFirst(watcher.kind) && watcher.startWithNewest !== true
+            ? `Saved automation '${watcher.name}'. It first records what is already there.`
+            : `Saved automation '${watcher.name}'. The first check comes now.`,
     );
     reload();
   };
@@ -379,8 +400,8 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     onResumed: (watcher, told) => {
       setMessage(
         told > 0
-          ? `Resumed watcher '${watcher.name}'. What came in the pause starts a run now.`
-          : `Resumed watcher '${watcher.name}'. What comes from now on starts a run.`,
+          ? `Resumed automation '${watcher.name}'. What came in the pause starts a run now.`
+          : `Resumed automation '${watcher.name}'. What comes from now on starts a run.`,
       );
       reload();
     },
@@ -419,9 +440,9 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
         setMessage(
           enabled
             ? recordsFirst(watcher.kind)
-              ? `Resumed watcher '${watcher.name}'. What changed while it was paused does not start a run.`
-              : `Resumed watcher '${watcher.name}'. It checks now.`
-            : `Paused watcher '${watcher.name}'. It won't check anything until you resume it.`,
+              ? `Resumed automation '${watcher.name}'. What changed while it was paused does not start a run.`
+              : `Resumed automation '${watcher.name}'. It checks now.`
+            : `Paused automation '${watcher.name}'. It won't check anything until you resume it.`,
         );
         reload();
       })
@@ -439,8 +460,8 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
       title: 'Quit Orchevia?',
       message:
         activeRuns > 0
-          ? `${activeRuns === 1 ? 'The run that is going on stops.' : `${String(activeRuns)} runs that are going on stop.`} Schedules and watchers pause until you open Orchevia again.`
-          : 'Schedules and watchers pause until you open Orchevia again.',
+          ? `${activeRuns === 1 ? 'The run that is going on stops.' : `${String(activeRuns)} runs that are going on stop.`} Automations pause until you open Orchevia again.`
+          : 'Automations pause until you open Orchevia again.',
       confirmLabel: 'Quit',
       danger: activeRuns > 0,
     }).then((ok) => {
@@ -484,6 +505,18 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
       });
   };
 
+  // On an empty page it stands in the middle, where the page explains itself.
+  const newAutomation = mayEdit() && (
+    <button
+      className="btn btn-primary"
+      data-help="automation-new"
+      disabled={firstWorkflow === undefined}
+      onClick={newWatcher}
+    >
+      + New automation
+    </button>
+  );
+
   return (
     <>
       <div className="topbar">
@@ -493,26 +526,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
           What starts by itself, and how you hear about it.
         </span>
         <div className="topbar-actions">
-          {mayEdit() && (
-            <>
-              <button
-                className="btn btn-primary"
-                data-help="automation-schedule"
-                disabled={firstWorkflow === undefined}
-                onClick={newSchedule}
-              >
-                + New schedule
-              </button>
-              <button
-                className="btn"
-                data-help="automation-watcher"
-                disabled={firstWorkflow === undefined}
-                onClick={newWatcher}
-              >
-                + New watcher
-              </button>
-            </>
-          )}
+          {schedules.length + watchers.length > 0 && newAutomation}
           <button className="btn" onClick={reload}>
             Refresh
           </button>
@@ -546,20 +560,12 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
             <h2>Nothing starts by itself yet</h2>
             <p>
               Let a workflow start at the times you choose, or when something happens: a
-              new mail, a new entry on a site, a file in a folder or news on GitHub.
+              new mail or message, a new entry on a site, a file in a folder or news on
+              GitHub.
             </p>
             {mayEdit() && (
               <div className="template-actions">
-                {firstWorkflow !== undefined && (
-                  <>
-                    <button className="btn btn-primary" onClick={newSchedule}>
-                      At a time
-                    </button>
-                    <button className="btn btn-primary" onClick={newWatcher}>
-                      When something happens
-                    </button>
-                  </>
-                )}
+                {firstWorkflow !== undefined && newAutomation}
                 <button
                   className={`btn${firstWorkflow === undefined ? ' btn-primary' : ''}`}
                   onClick={() => {
@@ -574,8 +580,10 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
           </div>
         )}
 
-        {schedules.length > 0 && (
-          <h2 className="section-title">Schedules ({schedules.length})</h2>
+        {schedules.length + watchers.length > 0 && (
+          <h2 className="section-title">
+            Your automations ({schedules.length + watchers.length})
+          </h2>
         )}
         <div className="tool-grid">
           {schedules.map((s) => (
@@ -606,12 +614,6 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
               }}
             />
           ))}
-        </div>
-
-        {watchers.length > 0 && (
-          <h2 className="section-title">Watchers ({watchers.length})</h2>
-        )}
-        <div className="tool-grid">
           {watchers.map((w) => (
             <div
               key={w.id}
@@ -631,8 +633,8 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
                     onChange={(on) => {
                       setWatcherEnabled(w, on);
                     }}
-                    label={`Run watcher '${w.name}'`}
-                    title={w.enabled ? 'Pause this watcher' : 'Resume this watcher'}
+                    label={`Run automation '${w.name}'`}
+                    title={w.enabled ? 'Pause this automation' : 'Resume this automation'}
                     onText="On"
                     offText="Paused"
                     busy={saving.has(w.id) || resuming === w.id}
@@ -641,12 +643,13 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
                   {mayEdit() && (
                     <CloseButton
                       variant="card"
-                      label={`Delete watcher '${w.name}'`}
-                      title={`Delete watcher '${w.name}'`}
+                      label={`Delete automation '${w.name}'`}
+                      title={`Delete automation '${w.name}'`}
                       onClose={() => {
                         void confirmDialog({
-                          title: `Delete watcher '${w.name}'?`,
-                          message: 'The workflow is kept; only this watcher is removed.',
+                          title: `Delete automation '${w.name}'?`,
+                          message:
+                            'The workflow is kept; only this automation is removed.',
                           confirmLabel: 'Delete',
                           danger: true,
                         }).then((ok) => {
@@ -668,10 +671,12 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
                   <dt>Starts when</dt>
                   <dd>{KINDS[w.kind].title}</dd>
                 </div>
-                <div>
-                  <dt>Check every</dt>
-                  <dd>{everyText(w.checkIntervalSecs)}</dd>
-                </div>
+                {w.kind !== 'newMessage' && (
+                  <div>
+                    <dt>Check every</dt>
+                    <dd>{everyText(w.checkIntervalSecs)}</dd>
+                  </div>
+                )}
                 <div>
                   <dt>{place(w).label}</dt>
                   <dd title={place(w).text}>{place(w).text}</dd>
@@ -700,39 +705,35 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
                     <dd title={w.pattern}>{w.pattern}</dd>
                   </div>
                 )}
-                <div>
-                  <dt>Next check</dt>
-                  <dd title={current ? watcherNextCheck(w) : undefined}>
-                    {!current
-                      ? 'Not known'
-                      : !w.enabled
-                        ? 'Paused'
-                        : watcherNextCheck(w) !== undefined
-                          ? formatTime(watcherNextCheck(w) ?? '')
-                          : 'It checks soon'}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Last check</dt>
-                  <dd title={w.lastCheckedAt}>
-                    {w.lastCheckedAt !== undefined
-                      ? formatTime(w.lastCheckedAt)
-                      : 'never'}
-                  </dd>
-                </div>
+                {/* A message starts its run when it comes. */}
+                {w.kind !== 'newMessage' && (
+                  <>
+                    <div>
+                      <dt>Next check</dt>
+                      <dd title={current ? watcherNextCheck(w) : undefined}>
+                        {!current
+                          ? 'Not known'
+                          : !w.enabled
+                            ? 'Paused'
+                            : watcherNextCheck(w) !== undefined
+                              ? formatTime(watcherNextCheck(w) ?? '')
+                              : 'It checks soon'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Last check</dt>
+                      <dd title={w.lastCheckedAt}>
+                        {w.lastCheckedAt !== undefined
+                          ? formatTime(w.lastCheckedAt)
+                          : 'never'}
+                      </dd>
+                    </div>
+                  </>
+                )}
               </dl>
-              <div
-                className="watcher-result"
-                title={
-                  w.lastResult ??
-                  (w.enabled ? 'Waiting for first check' : 'never checked')
-                }
-              >
+              <div className="watcher-result" title={lastResult(w)}>
                 <span className="field-label">Last result</span>
-                <span>
-                  {w.lastResult ??
-                    (w.enabled ? 'Waiting for first check' : 'never checked')}
-                </span>
+                <span>{lastResult(w)}</span>
               </div>
               {!w.enabled && w.lastCheckedAt !== undefined && asksAboutPause(w) && (
                 <p className="field-hint">
@@ -770,8 +771,8 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
                 checked={backgroundMode}
                 onChange={toggleBackground}
                 label="Keep running when the window closes"
-                onText="Keep running when closed"
-                offText="Quit when closed"
+                onText="Keeps running when you close the window"
+                offText="Stops when you close the window"
               />
             </div>
             <p className="field-hint" style={{ margin: '8px 0 0' }}>
@@ -864,9 +865,9 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
         )}
         {editingWatcher !== null && (
           <Modal
-            label="Watcher editor"
+            label="Automation editor"
             onClose={closeForm}
-            closeLabel="Close watcher editor"
+            closeLabel="Close automation editor"
             onBackdrop={closeForm}
           >
             <WatcherEditor
@@ -875,6 +876,10 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
               kindKnown={kindKnown}
               onCancel={closeForm}
               onSave={saveWatcher}
+              onTime={() => {
+                setEditingWatcher(null);
+                newSchedule(editingWatcher.workflowId);
+              }}
               // Once it is saved, or the comparison was already there, this is
               // no question any more.
               onAlongside={
@@ -1138,7 +1143,7 @@ function NotificationPrefsEditor({
       </p>
       {(
         [
-          ['onApproval', 'A run waits for your answer'],
+          ['onApproval', 'A run or a conversation waits for you'],
           ['onFailure', 'Something failed or could not start'],
           ['onActionableFindings', 'A check found a serious problem'],
           ['onFeedbackNeedsAction', 'Someone answered on GitHub, and it needs you'],

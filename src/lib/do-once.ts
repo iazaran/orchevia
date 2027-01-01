@@ -8,9 +8,16 @@ import {
 import type { AppAbilities } from './abilities';
 import { isElsewhere } from './ai-services';
 import { getBackend } from './backend';
-import { nameOf, taskWorkflow, type Rhythm } from './repeated-work';
+import {
+  asWritten,
+  changedTask,
+  nameOf,
+  taskOf,
+  taskWorkflow,
+  type Rhythm,
+} from './repeated-work';
 import { WEEKDAYS, type WeekdayDto } from './schedule-times';
-import { comparisonJson, type StoredRun } from './workflow';
+import { comparisonJson, type StoredRun, type Workflow } from './workflow';
 
 /**
  * A task that is done once: its workflow is not in the list until the person
@@ -129,13 +136,47 @@ export async function doTask(
     taskWorkflow({
       name: nameOf(task),
       // The person's own words, not the name of a value.
-      prompt: task.trim().replace(/\{\{/g, '\\{{'),
+      prompt: asWritten(task),
       inputs: [],
       profileId,
       files,
     }),
   );
   return runId;
+}
+
+/**
+ * Prepares that the same AI does a task again, from its answer and with what the
+ * person wants to be different. What it gives starts it, and gives the run.
+ */
+export async function taskAgain(
+  run: Pick<StoredRun, 'id'>,
+  workflow: Workflow,
+  answer: string,
+  change: string,
+): Promise<() => Promise<string>> {
+  const task = taskOf(workflow);
+  const profileId = task?.step.config.agentProfileId;
+  if (task === null || profileId === undefined)
+    throw new Error('This run has no task that can be done again.');
+  const backend = getBackend();
+  // Its files are where it left them, also those that no list shows. A folder that
+  // stayed empty is gone by now.
+  const { taskFolder, files } = await backend.listRunFiles(run.id);
+  /** An older computer says it only with the files that it lists. */
+  const byFiles = async (): Promise<string | undefined> =>
+    task.step.config.workingDir ??
+    [...files, ...(await backend.listChangedFiles(run.id)).files][0]?.folder;
+  const folder = taskFolder === undefined ? await byFiles() : (taskFolder ?? undefined);
+  const next = taskWorkflow({
+    name: workflow.name,
+    prompt: changedTask(task.prompt, answer, change),
+    inputs: [],
+    profileId,
+    folder,
+    files: task.files,
+  });
+  return async () => (await backend.doOnce(next)).runId;
 }
 
 /** The quarter of an hour and the day on which something was done. */

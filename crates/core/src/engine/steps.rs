@@ -533,6 +533,13 @@ pub(super) async fn wait(db: &SqliteDb, task: &TaskInput, flag: &Arc<AtomicBool>
     live.succeed(&text, &serde_json::json!({ "waitUntil": shown }))
 }
 
+/// The folder of the workflow, for a run that works in the folder of one
+/// conversation.
+fn shared_folder(task: &TaskInput, folder: Option<&str>) -> Option<String> {
+    let folder = folder.filter(|folder| Some(*folder) == task.workspace_dir.as_deref())?;
+    crate::chats::folder_of_all(folder).map(|all| all.to_string_lossy().into_owned())
+}
+
 /// Where a File step works and what it writes there.
 pub(super) fn file_place(
     db: &SqliteDb,
@@ -541,7 +548,21 @@ pub(super) fn file_place(
 ) -> Result<(crate::file_step::Place, String), String> {
     let work = task.node.config.file.clone().unwrap_or_default();
     let folder = command_working_dir(task);
-    let place = crate::file_step::place(&task.node, &task.origins, vars, folder)?;
+    let in_folder = |folder| crate::file_step::place(&task.node, &task.origins, vars, folder);
+    let mut place = in_folder(folder)?;
+    if let Some(shared) = shared_folder(task, folder) {
+        use crate::file_step::FileAction;
+        // A table of all requests is one table, whoever wrote.
+        let keeps = matches!(work.action, FileAction::Add | FileAction::Record);
+        let reads = matches!(
+            work.action,
+            FileAction::Read | FileAction::List | FileAction::Invoice
+        );
+        let other = in_folder(Some(&shared))?;
+        if keeps || (reads && !place.path.exists() && other.path.exists()) {
+            place = other;
+        }
+    }
     place.no_links(&work)?;
     let place = in_copy(db, task, &work, place)?;
     let text = match work.own_text() {

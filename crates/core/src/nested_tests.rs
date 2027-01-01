@@ -1671,6 +1671,7 @@ async fn an_approved_automation_never_does_more_through_a_workflow_below() {
         address: None,
         words: None,
         mailbox: None,
+        chat: None,
         after_workflow: None,
         start_with_newest: false,
         more: false,

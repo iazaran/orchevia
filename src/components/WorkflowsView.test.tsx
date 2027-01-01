@@ -2,6 +2,8 @@ import { codexTool } from '../test/cli-models';
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { openBuilder } from './BuildWithAi';
+import { HomeView } from './HomeView';
 import { WorkflowsView } from './WorkflowsView';
 import { ConfirmHost } from './ConfirmDialog';
 import { __setMockBackendForTests } from '../lib/backend';
@@ -36,12 +38,12 @@ it('opens Generate directly from the Simple toolbar and keeps the draft on switc
   const user = userEvent.setup();
   try {
     render(<WorkflowsView />);
-    await user.click(screen.getByRole('button', { name: '✦ Generate' }));
-    const dialog = within(screen.getByRole('dialog', { name: 'Generate workflow' }));
-    const box = dialog.getByLabelText('Describe what you want to do');
+    await user.click(screen.getByRole('button', { name: '✦ Build with AI' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Build with AI' }));
+    const box = dialog.getByLabelText('Describe your work in your own words');
     await user.type(box, 'Check my tasks');
     act(() => setUiMode('advanced'));
-    expect(screen.getByLabelText('Describe what you want to do')).toHaveValue(
+    expect(screen.getByLabelText('Describe your work in your own words')).toHaveValue(
       'Check my tasks',
     );
   } finally {
@@ -62,18 +64,18 @@ it('keeps the generator heading, close and submit controls outside the request s
   });
   const user = userEvent.setup();
   render(<WorkflowsView />);
-  await user.click(screen.getByRole('button', { name: '✦ Generate' }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Generate workflow' }));
-  const input = dialog.getByLabelText('Describe what you want to do');
+  await user.click(screen.getByRole('button', { name: '✦ Build with AI' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Build with AI' }));
+  const input = dialog.getByLabelText('Describe your work in your own words');
   const fields = input.closest('.modal-body');
   expect(fields).not.toBeNull();
   expect(fields).not.toContainElement(
-    dialog.getByRole('heading', { name: 'Generate workflow' }),
+    dialog.getByRole('heading', { name: 'Build with AI' }),
   );
   expect(fields).not.toContainElement(
     dialog.getByRole('button', { name: 'Close generator' }),
   );
-  expect(fields).not.toContainElement(dialog.getByRole('button', { name: '✦ Generate' }));
+  expect(fields).not.toContainElement(dialog.getByRole('button', { name: '✦ Build it' }));
   expect(input).toHaveFocus();
 });
 
@@ -93,20 +95,20 @@ it('waits for the first look at the installed tools before generating', async ()
   });
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: /Generate/ }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Generate workflow' }));
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Build with AI' }));
   expect(dialog.getByText('Checking which AI tools are installed…')).toBeVisible();
   expect(
     dialog.queryByText('The program of this AI is not on this computer.'),
   ).toBeNull();
-  expect(dialog.getByRole('button', { name: '✦ Generate' })).toBeDisabled();
+  expect(dialog.getByRole('button', { name: '✦ Build it' })).toBeDisabled();
   // The same goes for a helper that exists already.
   const helper = {
     ...createDefaultProfile('claude'),
     role: 'workflowGenerator' as const,
   };
   act(() => useAppStore.setState({ profiles: [helper] }));
-  expect(dialog.getByRole('button', { name: '✦ Generate' })).toBeDisabled();
+  expect(dialog.getByRole('button', { name: '✦ Build it' })).toBeDisabled();
   act(() => useAppStore.setState({ profiles: [] }));
   // Finding none ends the wait and explains what is missing.
   act(() => useAppStore.setState({ toolsChecked: true }));
@@ -161,16 +163,15 @@ it('binds newly created role profiles before accepting a generated workflow', as
   });
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
   await user.type(
-    screen.getByLabelText('Describe what you want to do'),
+    screen.getByLabelText('Describe your work in your own words'),
     'Implement a feature',
   );
   await user.click(
-    within(screen.getByRole('dialog', { name: 'Generate workflow' })).getByRole(
-      'button',
-      { name: '✦ Generate' },
-    ),
+    within(screen.getByRole('dialog', { name: 'Build with AI' })).getByRole('button', {
+      name: '✦ Build it',
+    }),
   );
   const steps = await screen.findByText('Steps (2)');
   expect(steps.closest('details')).toHaveAttribute('open');
@@ -185,7 +186,7 @@ it('binds newly created role profiles before accepting a generated workflow', as
   expect(await backend.getWorkflow(workflow.id)).toBeNull();
   await user.click(await screen.findByRole('button', { name: 'Add one AI and use it' }));
   await waitFor(() =>
-    expect(screen.queryByRole('dialog', { name: 'Generate workflow' })).toBeNull(),
+    expect(screen.queryByRole('dialog', { name: 'Build with AI' })).toBeNull(),
   );
   const accepted = await backend.getWorkflow(workflow.id);
   const node = accepted?.definition.nodes.find((n) => n.id === 'implement');
@@ -241,13 +242,13 @@ it('keeps repair reachable, shows progress and caps repair attempts', async () =
   });
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: /Generate/ }));
-  const dialog = screen.getByRole('dialog', { name: 'Generate workflow' });
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
+  const dialog = screen.getByRole('dialog', { name: 'Build with AI' });
   await user.type(
-    within(dialog).getByLabelText('Describe what you want to do'),
+    within(dialog).getByLabelText('Describe your work in your own words'),
     'Draft a plan',
   );
-  await user.click(within(dialog).getByRole('button', { name: '✦ Generate' }));
+  await user.click(within(dialog).getByRole('button', { name: '✦ Build it' }));
   const repair = await within(dialog).findByRole('button', {
     name: 'Ask the AI to fix it',
   });
@@ -331,13 +332,13 @@ it('keeps the draft from before when a new try fails', async () => {
   });
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: /Generate/ }));
-  const dialog = screen.getByRole('dialog', { name: 'Generate workflow' });
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
+  const dialog = screen.getByRole('dialog', { name: 'Build with AI' });
   await user.type(
-    within(dialog).getByLabelText('Describe what you want to do'),
+    within(dialog).getByLabelText('Describe your work in your own words'),
     'Draft a plan',
   );
-  await user.click(within(dialog).getByRole('button', { name: '✦ Generate' }));
+  await user.click(within(dialog).getByRole('button', { name: '✦ Build it' }));
   const hint = 'What should be different? (goes to the AI with the problems)';
   await user.type(await within(dialog).findByLabelText(hint), 'Use echo');
   for (const name of ['Ask the AI to fix it', 'Retry']) {
@@ -372,13 +373,13 @@ it('asks before a finished draft is thrown away', async () => {
       <WorkflowsView />
     </>,
   );
-  await user.click(screen.getByRole('button', { name: '✦ Generate' }));
-  const dialog = screen.getByRole('dialog', { name: 'Generate workflow' });
+  await user.click(screen.getByRole('button', { name: '✦ Build with AI' }));
+  const dialog = screen.getByRole('dialog', { name: 'Build with AI' });
   await user.type(
-    within(dialog).getByLabelText('Describe what you want to do'),
+    within(dialog).getByLabelText('Describe your work in your own words'),
     'My new task',
   );
-  await user.click(within(dialog).getByRole('button', { name: '✦ Generate' }));
+  await user.click(within(dialog).getByRole('button', { name: '✦ Build it' }));
   await screen.findByRole('heading', { name: /^Draft: / });
   for (const leave of [
     () => user.keyboard('{Escape}'),
@@ -394,8 +395,8 @@ it('asks before a finished draft is thrown away', async () => {
   await user.click(await screen.findByRole('button', { name: 'Throw it away' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   // Without a draft the window closes at once, and the text is still there.
-  await user.click(screen.getByRole('button', { name: '✦ Generate' }));
-  expect(screen.getByLabelText('Describe what you want to do')).toHaveValue(
+  await user.click(screen.getByRole('button', { name: '✦ Build with AI' }));
+  expect(screen.getByLabelText('Describe your work in your own words')).toHaveValue(
     'My new task',
   );
   await user.keyboard('{Escape}');
@@ -435,10 +436,10 @@ it('keeps a typed request while another page is open, until it became a workflow
     toolsChecked: true,
   });
   const user = userEvent.setup();
-  const goal = 'Describe what you want to do';
+  const goal = 'Describe your work in your own words';
   const change = 'What should change? (optional)';
   const openNew = (): Promise<void> =>
-    user.click(screen.getByRole('button', { name: '✦ Generate' }));
+    user.click(screen.getByRole('button', { name: '✦ Build with AI' }));
   const openChange = (): Promise<void> =>
     user.click(screen.getByRole('button', { name: '✦ Refine' }));
   const first = render(<WorkflowsView />);
@@ -457,12 +458,44 @@ it('keeps a typed request while another page is open, until it became a workflow
   await user.keyboard('{Escape}');
   await openNew();
   expect(screen.getByLabelText(goal)).toHaveValue('Draft a plan');
-  const dialog = screen.getByRole('dialog', { name: 'Generate workflow' });
-  await user.click(within(dialog).getByRole('button', { name: '✦ Generate' }));
-  await user.click(await within(dialog).findByRole('button', { name: 'Use this draft' }));
+  const dialog = screen.getByRole('dialog', { name: 'Build with AI' });
+  await user.click(within(dialog).getByRole('button', { name: '✦ Build it' }));
+  const use = await within(dialog).findByRole('button', { name: 'Use this draft' });
+  // How long it took is for the curious: below the steps and everything to check.
+  const timing = within(dialog).getByText('How long the AI took');
+  expect(
+    within(dialog)
+      .getByText(/^Steps \(/)
+      .compareDocumentPosition(timing),
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  await user.click(use);
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await openNew();
   expect(screen.getByLabelText(goal)).toHaveValue('');
+});
+
+it('has one entry for the examples of a workflow, which also shares them', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  setUiMode('simple');
+  const user = userEvent.setup();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Answers'));
+  useAppStore.setState({ workflows: [stored], activeWorkflowId: stored.id });
+  render(<WorkflowsView />);
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  const names = screen.getAllByRole('menuitem').map((item) => item.textContent);
+  expect(names.filter((name) => /example|sample/i.test(name))).toEqual([
+    'Examples and tests',
+  ]);
+  expect(screen.getByRole('menuitem', { name: 'Show all' })).toBeVisible();
+  await user.click(screen.getByRole('menuitem', { name: 'Examples and tests' }));
+  const panel = await screen.findByRole('complementary', { name: 'Examples and tests' });
+  await user.click(
+    await within(panel).findByRole('button', { name: 'Share with examples' }),
+  );
+  expect(
+    await screen.findByRole('dialog', { name: 'Share with examples' }),
+  ).toBeVisible();
 });
 
 it('reviews each workflow inputs and never carries another workflow values into a run', async () => {
@@ -739,7 +772,7 @@ it('shows only applicable accepted project memory before generation', async () =
   });
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
   await user.type(screen.getByLabelText('Folder of the project'), '/project');
   await waitFor(() => expect(screen.getByText(/make current/)).toBeInTheDocument());
   expect(screen.queryByText(/make other/)).toBeNull();
@@ -1357,13 +1390,84 @@ it('opens the generator with a goal from Home, without the last repository', asy
     pendingIntent: { kind: 'generate', goal: 'Write a launch email for our new plan' },
   });
   render(<WorkflowsView />);
-  expect(screen.getByLabelText('Describe what you want to do')).toHaveValue(
+  expect(screen.getByLabelText('Describe your work in your own words')).toHaveValue(
     'Write a launch email for our new plan',
   );
   expect(screen.getByLabelText('Folder of the project')).toHaveValue('');
   expect(screen.queryByText(/1 declared/)).toBeNull();
   // The request is done once.
   expect(useAppStore.getState().pendingIntent).toBeNull();
+});
+
+it('goes back to Home with the text and the files when nothing was built', async () => {
+  const { backend, user } = await draftFixture();
+  useAppStore.setState({
+    toolsChecked: true,
+    typedRequests: {},
+    view: 'home',
+    homeTask: 'Sort my invoices',
+    homeFiles: ['/home/me/may.pdf'],
+  });
+  const Page = (): React.JSX.Element =>
+    useAppStore((s) => s.view) === 'home' ? <HomeView /> : <WorkflowsView />;
+  render(
+    <>
+      <ConfirmHost />
+      <Page />
+    </>,
+  );
+  const box = (): HTMLElement => screen.getByLabelText('Describe what you want done');
+  const build = (): Promise<void> =>
+    user.click(screen.getAllByRole('button', { name: 'Build with AI' })[0]!);
+  const goal = (): HTMLElement =>
+    screen.getByLabelText('Describe your work in your own words');
+  await build();
+  expect((goal() as HTMLTextAreaElement).value).toMatch(
+    /^Sort my invoices\n\n.*may\.pdf/,
+  );
+  // The change goes along, and the sentence about the files is not for the box.
+  await user.type(goal(), ' by date', { initialSelectionStart: 16 });
+  await user.selectOptions(screen.getByLabelText('When does it start?'), 'hand');
+  await user.keyboard('{Escape}');
+  expect(useAppStore.getState().view).toBe('home');
+  expect(box()).toHaveValue('Sort my invoices by date');
+  await waitFor(() => expect(box()).toHaveFocus());
+  expect(useAppStore.getState().homeFiles).toEqual(['/home/me/may.pdf']);
+
+  // The same text again still has what was chosen in the window.
+  await build();
+  expect(screen.getByLabelText('When does it start?')).toHaveValue('hand');
+  vi.spyOn(backend, 'generateWorkflow').mockResolvedValue(
+    emptyPreview(createEmptyWorkflow('Invoices by date')),
+  );
+  await user.click(screen.getByRole('button', { name: '✦ Build it' }));
+  await user.click(await screen.findByRole('button', { name: 'Use this draft' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'workflows',
+    homeTask: '',
+    homeFiles: [],
+  });
+});
+
+it('goes back to the search in Templates that led to the builder', async () => {
+  const { user } = await draftFixture();
+  useAppStore.setState({ typedRequests: {}, templateQuery: 'aquarium' });
+  useAppStore.getState().setView('templates');
+  openBuilder('aquarium');
+  const { unmount } = render(<WorkflowsView />);
+  await user.click(screen.getByRole('button', { name: 'Close generator' }));
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'templates',
+    templateQuery: 'aquarium',
+  });
+  unmount();
+  // Asked for on the page itself, the window leaves it alone.
+  useAppStore.setState({ view: 'workflows' });
+  render(<WorkflowsView />);
+  await user.click(screen.getByRole('button', { name: '✦ Build with AI' }));
+  await user.keyboard('{Escape}');
+  expect(useAppStore.getState().view).toBe('workflows');
 });
 
 it('starts the selected workflow when Home asks to run it', async () => {
@@ -1471,9 +1575,9 @@ it('handles a palette request while Workflows is already open', async () => {
       .getState()
       .setPendingIntent({ kind: 'generate', goal: 'Summarize notes' });
   });
-  expect(await screen.findByLabelText('Describe what you want to do')).toHaveValue(
-    'Summarize notes',
-  );
+  expect(
+    await screen.findByLabelText('Describe your work in your own words'),
+  ).toHaveValue('Summarize notes');
   expect(useAppStore.getState().pendingIntent).toBeNull();
   act(() => {
     useAppStore.getState().setPendingIntent({ kind: 'new' });
@@ -1569,7 +1673,7 @@ it('sets up a profile on a CLI picked without one, and remembers the pick', asyn
   });
   const view = render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
   const picker = screen.getByLabelText('Who drafts it');
   expect(picker).toHaveValue(`profile:${claude.id}`);
   expect(within(picker).getByRole('option', { name: 'Codex' })).toBeInTheDocument();
@@ -1577,12 +1681,14 @@ it('sets up a profile on a CLI picked without one, and remembers the pick', asyn
     within(picker).getByRole('option', { name: 'Gemini CLI (not on this computer)' }),
   ).toBeInTheDocument();
   await user.selectOptions(picker, 'new:codex');
-  await user.type(screen.getByLabelText('Describe what you want to do'), 'Plan my week');
+  await user.type(
+    screen.getByLabelText('Describe your work in your own words'),
+    'Plan my week',
+  );
   await user.click(
-    within(screen.getByRole('dialog', { name: 'Generate workflow' })).getByRole(
-      'button',
-      { name: '✦ Generate' },
-    ),
+    within(screen.getByRole('dialog', { name: 'Build with AI' })).getByRole('button', {
+      name: '✦ Build it',
+    }),
   );
   await waitFor(() => expect(generate).toHaveBeenCalled());
   const made = (await backend.listAgentProfiles()).find((p) => p.adapter === 'codex');
@@ -1596,8 +1702,107 @@ it('sets up a profile on a CLI picked without one, and remembers the pick', asyn
   // The next draft starts on the same AI.
   useAppStore.setState({ profiles: await backend.listAgentProfiles() });
   render(<WorkflowsView />);
-  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
   expect(screen.getByLabelText('Who drafts it')).toHaveValue(`profile:${made?.id ?? ''}`);
+});
+
+it('tells the AI how the work starts, and offers that start once the draft is a workflow', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const drafter = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    role: 'workflowGenerator',
+  });
+  const wf = createEmptyWorkflow('Mail plan');
+  wf.nodes.push({
+    id: 'tell',
+    type: 'message',
+    label: 'Tell me',
+    position: { x: 0, y: 0 },
+    config: { subject: 'Done', message: 'Sorted', sendTo: 'inbox' },
+  });
+  const generate = vi.spyOn(backend, 'generateWorkflow').mockResolvedValue({
+    generationId: 'start',
+    workflow: wf,
+    proposalName: 'Mail plan',
+    explanation: '',
+    issues: [],
+    unavailable: [],
+    riskLabels: [],
+    riskyNodes: [],
+    blocking: [],
+    repairs: [],
+    setupNeeded: [],
+    unmappedRoles: [],
+  });
+  useAppStore.setState({
+    workflows: [],
+    activeWorkflowId: null,
+    profiles: [drafter],
+    tools: [{ id: 'claude', displayName: 'Claude', installed: true }],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    startWishes: {},
+    schedules: [],
+    watchers: [],
+  });
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
+  const dialog = screen.getByRole('dialog', { name: 'Build with AI' });
+  await user.type(
+    within(dialog).getByLabelText('Describe your work in your own words'),
+    'Every Monday at 9, sort my mails',
+  );
+  expect(within(dialog).getByLabelText('When does it start?')).toHaveDisplayValue(
+    /Every Monday at 9:00/,
+  );
+  await user.click(within(dialog).getByRole('button', { name: '✦ Build it' }));
+  await user.click(await within(dialog).findByRole('button', { name: 'Use this draft' }));
+  const request = String((generate.mock.calls[0] as unknown[] | undefined)?.[1]);
+  expect(request).toMatch(/^Every Monday at 9, sort my mails\n/);
+  expect(request).toContain('by itself, every Monday at 09:00');
+  await user.click(await screen.findByRole('button', { name: 'Set up the start' }));
+  expect(useAppStore.getState().pendingAutomation).toMatchObject({
+    kind: 'schedule',
+    schedule: { kind: { kind: 'weekly', weekday: 'mon', hour: 9, minute: 0 } },
+  });
+});
+
+it('keeps the chosen start with the request, and not for another one', async () => {
+  localStorage.clear();
+  __setMockBackendForTests();
+  useAppStore.setState({
+    workflows: [],
+    activeWorkflowId: null,
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    typedRequests: {},
+  });
+  const user = userEvent.setup();
+  const start = (): HTMLElement => screen.getByLabelText('When does it start?');
+  const { unmount } = render(<WorkflowsView />);
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
+  await user.type(
+    screen.getByLabelText('Describe your work in your own words'),
+    'Every Monday, sort my mails',
+  );
+  await user.selectOptions(start(), 'hand');
+  unmount();
+  render(<WorkflowsView />);
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
+  expect(screen.getByLabelText('Describe your work in your own words')).toHaveValue(
+    'Every Monday, sort my mails',
+  );
+  expect(start()).toHaveValue('hand');
+  act(() =>
+    useAppStore
+      .getState()
+      .setPendingIntent({ kind: 'generate', goal: 'Every day, water the plants' }),
+  );
+  expect(start()).toHaveDisplayValue(/Every day/);
 });
 
 async function reviewPersonalDraft(): Promise<{
@@ -1704,17 +1909,16 @@ async function reviewPersonalDraft(): Promise<{
   });
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
   expect(screen.getByLabelText('Who drafts it')).toHaveValue(`profile:${drafter.id}`);
   await user.type(
-    screen.getByLabelText('Describe what you want to do'),
+    screen.getByLabelText('Describe your work in your own words'),
     'Write an email',
   );
   await user.click(
-    within(screen.getByRole('dialog', { name: 'Generate workflow' })).getByRole(
-      'button',
-      { name: '✦ Generate' },
-    ),
+    within(screen.getByRole('dialog', { name: 'Build with AI' })).getByRole('button', {
+      name: '✦ Build it',
+    }),
   );
   await screen.findByLabelText('AI helper for Write');
   return { backend, user, writer, drafter, tracker, wf };
@@ -1745,7 +1949,7 @@ it('reviews the actual custom helper and the only app with a tool before saving'
   expect(screen.getByText(/"mcpServerId": "tickets"/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Use this draft' }));
   await waitFor(() =>
-    expect(screen.queryByRole('dialog', { name: 'Generate workflow' })).toBeNull(),
+    expect(screen.queryByRole('dialog', { name: 'Build with AI' })).toBeNull(),
   );
   const saved = (await backend.getWorkflow(wf.id))?.definition.nodes;
   expect(saved?.find((n) => n.id === 'notes')?.config).toEqual({
@@ -1802,14 +2006,17 @@ it('shows installation help for a missing saved drafter and rechecks before crea
     .mockResolvedValue([{ ...tool, installed: true }]);
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: /Generate/ }));
-  expect(screen.getByText('npm install -g @openai/codex')).toBeVisible();
-  const button = within(
-    screen.getByRole('dialog', { name: 'Generate workflow' }),
-  ).getByRole('button', { name: '✦ Generate' });
-  expect(button).toBeDisabled();
-  await user.click(screen.getByRole('button', { name: 'Check again' }));
-  await waitFor(() => expect(button).toBeEnabled());
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Build with AI' }));
+  // One button goes on, and the command is there for who wants it.
+  expect(dialog.queryByRole('button', { name: '✦ Build it' })).toBeNull();
+  expect(dialog.getByText('npm install -g @openai/codex')).not.toBeVisible();
+  await user.click(dialog.getByRole('button', { name: 'Connect an AI' }));
+  expect(useAppStore.getState().connectAiOpen).toBe(true);
+  await user.click(dialog.getByText('Install Codex yourself'));
+  expect(dialog.getByText('npm install -g @openai/codex')).toBeVisible();
+  await user.click(dialog.getByRole('button', { name: 'Check again' }));
+  expect(await dialog.findByRole('button', { name: '✦ Build it' })).toBeEnabled();
   expect(detect).toHaveBeenCalledTimes(1);
   expect(await backend.listAgentProfiles()).toEqual([profile]);
 });
@@ -1852,13 +2059,15 @@ it('cleans up temporary role profiles after a failed save and retries without du
   });
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: /Generate/ }));
-  await user.type(screen.getByLabelText('Describe what you want to do'), 'Explain');
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
+  await user.type(
+    screen.getByLabelText('Describe your work in your own words'),
+    'Explain',
+  );
   await user.click(
-    within(screen.getByRole('dialog', { name: 'Generate workflow' })).getByRole(
-      'button',
-      { name: '✦ Generate' },
-    ),
+    within(screen.getByRole('dialog', { name: 'Build with AI' })).getByRole('button', {
+      name: '✦ Build it',
+    }),
   );
   const accept = await screen.findByRole('button', { name: 'Add one AI and use it' });
   const updated = await backend.saveAgentProfile({
@@ -1953,14 +2162,14 @@ it('starts unrelated goals without saved inputs, refinement text, folders or bra
     'Earlier instructions',
   );
   await user.click(screen.getByRole('button', { name: 'Close generator' }));
-  await user.click(screen.getByRole('button', { name: '✦ Generate' }));
-  const dialog = screen.getByRole('dialog', { name: 'Generate workflow' });
-  const goal = within(dialog).getByLabelText('Describe what you want to do');
+  await user.click(screen.getByRole('button', { name: '✦ Build with AI' }));
+  const dialog = screen.getByRole('dialog', { name: 'Build with AI' });
+  const goal = within(dialog).getByLabelText('Describe your work in your own words');
   expect(goal).toHaveValue('');
   expect(screen.getByLabelText('Folder of the project')).toHaveValue('');
   expect(screen.getByLabelText('Branch (optional)')).toHaveValue('');
   await user.type(goal, 'My new task');
-  await user.click(within(dialog).getByRole('button', { name: '✦ Generate' }));
+  await user.click(within(dialog).getByRole('button', { name: '✦ Build it' }));
   await screen.findByText('Steps (0)');
   expect(generate).toHaveBeenCalledWith(
     expect.any(String),
@@ -1976,7 +2185,7 @@ it('starts unrelated goals without saved inputs, refinement text, folders or bra
 it('keeps its options open while another folder is typed', async () => {
   const { user } = await draftFixture();
   render(<WorkflowsView />);
-  await user.click(screen.getByRole('button', { name: '✦ Generate' }));
+  await user.click(screen.getByRole('button', { name: '✦ Build with AI' }));
   const options = screen.getByText(/More options: a folder/);
   await user.click(options);
   const folder = screen.getByLabelText('Folder of the project');
@@ -1997,7 +2206,7 @@ it('drops a late branch result after changing folders or typing a branch', async
       }),
   );
   render(<WorkflowsView />);
-  await user.click(screen.getByRole('button', { name: '✦ Generate' }));
+  await user.click(screen.getByRole('button', { name: '✦ Build with AI' }));
   await user.click(screen.getByText(/More options: a folder/));
   const folder = screen.getByLabelText('Folder of the project');
   const branch = screen.getByLabelText('Branch (optional)');
@@ -2029,10 +2238,10 @@ it('counts the entire request before creating profiles and keeps invalid input f
     .spyOn(backend, 'generateWorkflow')
     .mockResolvedValue(emptyPreview(createEmptyWorkflow('OK')));
   render(<WorkflowsView />);
-  await user.click(screen.getByRole('button', { name: '✦ Generate' }));
-  const dialog = screen.getByRole('dialog', { name: 'Generate workflow' });
-  const submit = within(dialog).getByRole('button', { name: '✦ Generate' });
-  const goal = screen.getByLabelText('Describe what you want to do');
+  await user.click(screen.getByRole('button', { name: '✦ Build with AI' }));
+  const dialog = screen.getByRole('dialog', { name: 'Build with AI' });
+  const submit = within(dialog).getByRole('button', { name: '✦ Build it' });
+  const goal = screen.getByLabelText('Describe your work in your own words');
   await user.click(goal);
   await user.paste('x'.repeat(11980));
   await user.click(screen.getByText(/More options: a folder/));
@@ -2108,13 +2317,13 @@ it('keeps the preview and remaining repair attempts when the request is too long
   };
   const generate = vi.spyOn(backend, 'generateWorkflow').mockResolvedValue(proposal);
   render(<WorkflowsView />);
-  await user.click(screen.getByRole('button', { name: '✦ Generate' }));
-  const dialog = screen.getByRole('dialog', { name: 'Generate workflow' });
+  await user.click(screen.getByRole('button', { name: '✦ Build with AI' }));
+  const dialog = screen.getByRole('dialog', { name: 'Build with AI' });
   await user.type(
-    within(dialog).getByLabelText('Describe what you want to do'),
+    within(dialog).getByLabelText('Describe your work in your own words'),
     'Do this',
   );
-  await user.click(within(dialog).getByRole('button', { name: '✦ Generate' }));
+  await user.click(within(dialog).getByRole('button', { name: '✦ Build it' }));
   const repair = await within(dialog).findByRole('button', {
     name: 'Ask the AI to fix it',
   });
@@ -2146,12 +2355,12 @@ it('shows the full repair budget even if the blocking messages alone exceed it',
     blocking: ['Choose a command'],
   });
   render(<WorkflowsView />);
-  await user.click(screen.getByRole('button', { name: '✦ Generate' }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Generate workflow' }));
-  const input = dialog.getByLabelText('Describe what you want to do');
+  await user.click(screen.getByRole('button', { name: '✦ Build with AI' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Build with AI' }));
+  const input = dialog.getByLabelText('Describe your work in your own words');
   await user.click(input);
   await user.paste('x'.repeat(11980));
-  await user.click(dialog.getByRole('button', { name: '✦ Generate' }));
+  await user.click(dialog.getByRole('button', { name: '✦ Build it' }));
   expect(await dialog.findByText(/Go back and shorten what you wrote/)).toBeVisible();
   expect(dialog.getByRole('button', { name: 'Ask the AI to fix it' })).toBeDisabled();
   await user.click(dialog.getByRole('button', { name: 'Change what you wrote' }));
@@ -2219,14 +2428,14 @@ it('keeps the request during a six-minute silent wait, cancellation and retry', 
   });
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: '✦ Generate' }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Generate workflow' }));
-  const goal = dialog.getByLabelText('Describe what you want to do');
+  await user.click(screen.getByRole('button', { name: '✦ Build with AI' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Build with AI' }));
+  const goal = dialog.getByLabelText('Describe your work in your own words');
   await user.type(goal, 'Summarize the report');
   vi.useFakeTimers();
   try {
     await act(async () => {
-      dialog.getByRole('button', { name: '✦ Generate' }).click();
+      dialog.getByRole('button', { name: '✦ Build it' }).click();
       await Promise.resolve();
     });
     const control = generate.mock.calls[0]?.[4];
@@ -2260,7 +2469,7 @@ it('keeps the request during a six-minute silent wait, cancellation and retry', 
     expect(goal).toHaveValue('Summarize the report');
     expect(dialog.getByText(/What you wrote is still here/)).toBeVisible();
     await act(async () => {
-      dialog.getByRole('button', { name: '✦ Generate' }).click();
+      dialog.getByRole('button', { name: '✦ Build it' }).click();
       await Promise.resolve();
     });
     act(() => control?.onProgress('model'));
@@ -2354,7 +2563,7 @@ it('keeps the workflow picker, run controls and inspector accessible on narrow s
     const user = userEvent.setup();
     render(<WorkflowsView />);
     expect(screen.getByRole('button', { name: /▶ Run/ })).toBeEnabled();
-    expect(screen.getByRole('button', { name: /Generate/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Build with AI/ })).toBeEnabled();
     await user.click(
       screen.getByRole('button', { name: /Choose workflow.*Release checks/ }),
     );
@@ -2367,7 +2576,7 @@ it('keeps the workflow picker, run controls and inspector accessible on narrow s
     await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
     for (const name of [
       'New workflow',
-      'Generate',
+      'Build with AI',
       'Refine',
       'Rehearse',
       'Run options…',
@@ -2470,18 +2679,17 @@ it('suggests the saved workflow a drafted step names and says what it still need
   });
   render(<WorkflowsView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
   expect(screen.getByText(/The draft can use your 2 saved workflows/)).toBeVisible();
   await user.type(
-    screen.getByLabelText('Describe what you want to do'),
+    screen.getByLabelText('Describe your work in your own words'),
     'Send the weekly report of my team',
   );
   expect(screen.getByRole('button', { name: 'Open: Weekly report' })).toBeVisible();
   await user.click(
-    within(screen.getByRole('dialog', { name: 'Generate workflow' })).getByRole(
-      'button',
-      { name: '✦ Generate' },
-    ),
+    within(screen.getByRole('dialog', { name: 'Build with AI' })).getByRole('button', {
+      name: '✦ Build it',
+    }),
   );
   const pick = await screen.findByLabelText('Workflow for Report');
   expect(generate).toHaveBeenCalledTimes(1);

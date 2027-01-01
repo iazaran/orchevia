@@ -609,6 +609,13 @@ describe('changing the plan', () => {
     'Applications into a Table: found': ['add line tell'],
     'Answers to People Who Applied: clear': ['look tell'],
     'A Job Ad from a Few Facts: clear': ['look tell'],
+    'Answer Customer Messages: person': ['polite wait hand check alone ask send'],
+    'Answer Customer Messages: polite': ['wait'],
+    'Answer Customer Messages: alone': ['ask'],
+    'Requests from Messages into a Table: found': ['add line tell'],
+    'Reply When We Are Closed: off': ['late night closed again send'],
+    'Reply When We Are Closed: late': ['night closed'],
+    'Reply When We Are Closed: again': ['send'],
   };
 
   it('leaves every ready-made workflow whole when any one step goes', () => {

@@ -8,7 +8,7 @@ Nothing is uploaded. You send the file in the way you like, for example with a m
 
 ## Make the file
 
-Open the workflow and choose **More → Share with examples**.
+Open the workflow, choose **More → Examples and tests**, and then **Share with examples**.
 
 1. **Examples that go along.** Only examples that you called made up can go. For the others there are
    two ways:
@@ -39,7 +39,7 @@ Without an example the file still works, and Orchevia says plainly that it prove
 - which AI you use and what you allow it to do. The file names only the role, such as Reviewer
 - examples that you did not call made up
 - earlier runs, their numbers and files, and the [memory](./run-memory.md)
-- approvals that go on by themselves, schedules and watchers
+- approvals that go on by themselves, automations
 - the name of your home folder
 
 Rules look for private details, and rules miss things: a nickname, the name of a customer in a

@@ -14,7 +14,7 @@ export interface WhatsNewItem {
   action?:
     | { label: string; view: Exclude<View, 'home'> }
     | { label: string; shortcuts: true }
-    | { label: string; here: 'example' | 'task' };
+    | { label: string; here: 'example' | 'task' | 'build' };
 }
 
 /**
@@ -24,35 +24,28 @@ export interface WhatsNewItem {
  * the changelog.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '1.4',
+  version: '1.5',
   items: [
     {
-      id: 'reliability',
-      icon: 'check',
-      title: 'Which workflows need attention?',
-      text: 'Open Workflow reliability on Home to see repeated failures, open the last one or save a report.',
-      action: { label: 'Open Runs', view: 'runs' },
+      id: 'customer-messages',
+      icon: 'chat',
+      title: 'Answer customers where they write to you',
+      text: 'Connect WhatsApp, Telegram, Slack, Discord or Teams. A message starts a workflow, and your AI prepares the answer from your own facts. It goes out after your yes, and every conversation has a page of its own.',
+      action: { label: 'Connect a service', view: 'apps' },
     },
     {
-      id: 'task-lists',
-      icon: 'search',
-      title: 'Read tasks without AI',
-      text: 'Try “Todoist tasks” or “Asana tasks” on Home. Pick a project to read its tasks.',
+      id: 'build-with-ai',
+      icon: 'wand',
+      title: 'Describe your work, and AI builds the workflow',
+      text: 'Build with AI now has its own color, ideas and ready sentences. Say “every Monday at 9” or “when an invoice arrives”, and Orchevia prepares the start too.',
+      action: { label: 'Build with AI', here: 'build' },
+    },
+    {
+      id: 'change-an-answer',
+      icon: 'sparkle',
+      title: 'Almost right? Say what should be different',
+      text: 'Give an AI a task on Home. Below its answer in Runs, write “shorter” or “in French”, and it does the task again. The first answer stays.',
       action: { label: 'Go to the field', here: 'task' },
-    },
-    {
-      id: 'more-tools',
-      icon: 'plug',
-      title: 'New AI tools',
-      text: 'Set up AIChat or ShellGPT. Look up public repositories with DeepWiki or read the Astro and Svelte guides.',
-      action: { label: 'Open AI agents', view: 'agents' },
-    },
-    {
-      id: 'try-an-example',
-      icon: 'play',
-      title: 'See it work before you set anything up',
-      text: 'Try an example: made-up invoices go in, and reminders come out. You need no AI and no account.',
-      action: { label: 'Try an example', here: 'example' },
     },
   ],
 };

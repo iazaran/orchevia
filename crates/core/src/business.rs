@@ -24,7 +24,7 @@ pub use connections::{
     check, choose_company, connected_apps, find, list, missing, remove, save, Company,
     ConnectionInfo, NewConnection, Saved,
 };
-pub(crate) use connections::{host_of, key_of, rights};
+pub(crate) use connections::{host_of, key_of, line, lines, rights};
 pub(crate) use draft::every_line;
 pub use draft::{actions_for, AppActions, MOST_LIKELY};
 pub use fields::Given;
@@ -63,6 +63,17 @@ pub(crate) const NOTE: &str = "note";
 pub(crate) const TEXT: &str = "text";
 const MAX_TEXT: usize = 20_000;
 
+/// What an action does with messages (`chats.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Talk {
+    /// A customer gets something.
+    Sends,
+    /// The person answers from now on. That stays on this computer.
+    HandsOver,
+    /// Conversations that are on this computer.
+    Reads,
+}
+
 impl AppAction {
     pub fn known(&self) -> Option<(&'static App, &'static Deed)> {
         let app = app(&self.app)?;
@@ -79,9 +90,20 @@ impl AppAction {
         self.known().is_some_and(|(_, deed)| deed.saves())
     }
 
+    /// What it does with messages, if it works with them.
+    pub(crate) fn talk(&self) -> Option<Talk> {
+        let (app, deed) = self.known()?;
+        (app.is_own() || app.has_messages()).then_some(match deed.id.as_str() {
+            _ if deed.reads => Talk::Reads,
+            "hand-over" => Talk::HandsOver,
+            _ => Talk::Sends,
+        })
+    }
+
     /// "Create a draft invoice in Odoo"
     pub fn title(&self) -> String {
         match self.known() {
+            Some((app, deed)) if app.is_own() => deed.name.clone(),
             Some((app, deed)) => format!("{} in {}", deed.name, app.name),
             None => "An action in an app".into(),
         }
@@ -144,7 +166,9 @@ pub fn problems(action: &AppAction) -> Vec<(bool, String)> {
         )];
     };
     let mut out = Vec::new();
-    if action.account.trim().is_empty() {
+    if app.is_own() {
+        // It has no connection: the conversation says which one it is.
+    } else if action.account.trim().is_empty() {
         out.push((
             true,
             format!("Choose the connection to {} before you run this.", app.name),

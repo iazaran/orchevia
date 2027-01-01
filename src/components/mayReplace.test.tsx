@@ -48,7 +48,7 @@ it('asks before an open form of a watcher replaces a newer version', async () =>
   );
   const open = async (): Promise<HTMLElement> => {
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
-    return screen.findByRole('dialog', { name: 'Watcher editor' });
+    return screen.findByRole('dialog', { name: 'Automation editor' });
   };
   // Saved by another device: the list on the screen does not know it yet.
   let form = await open();
@@ -65,7 +65,7 @@ it('asks before an open form of a watcher replaces a newer version', async () =>
 
   // A check that came meanwhile is no newer version.
   await waitFor(() => {
-    expect(screen.queryByRole('dialog', { name: 'Watcher editor' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Automation editor' })).toBeNull();
   });
   form = await open();
   await other({
@@ -131,7 +131,7 @@ it('asks before an open form brings back what another device deleted', async () 
     </>,
   );
   await user.click(await screen.findByRole('button', { name: 'Edit' }));
-  const form = await screen.findByRole('dialog', { name: 'Watcher editor' });
+  const form = await screen.findByRole('dialog', { name: 'Automation editor' });
   await backend.deleteWatcher('watch');
   const save = vi.spyOn(backend, 'saveWatcher');
   const answer = async (name: string): Promise<void> => {

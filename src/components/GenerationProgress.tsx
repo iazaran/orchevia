@@ -195,7 +195,7 @@ export function GenerationTimings({
   if (!history.length) return null;
   return (
     <details className="preview-details">
-      <summary>Generation timing</summary>
+      <summary>How long the AI took</summary>
       {history.map((a, i) => (
         <p key={a.requestId}>
           <strong>

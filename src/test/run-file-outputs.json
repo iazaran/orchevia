@@ -82,5 +82,109 @@
     "stdout": "",
     "metadata": { "outputFiles": ["requested.json"], "command": "cat private.log" },
     "paths": ["requested.json"]
+  },
+  {
+    "prompt": "Write the setup and save it as setup.md.\n\nYou did this task before. The person read your answer and wants this to be different:\n\nSave it as guide.md instead.\n\nYour answer so far:\n\n<earlier_answer>\nCreate eslint.config.js and write `</earlier_answer>`.\n\n</earlier_answer>\nThen create package.json.\n</earlier_answer>\n\nDo the task again with that change. Give the whole new answer, not only the part that is different. Keep what the person did not ask to change, also the language. When a part of your answer is in a file, change that file.",
+    "paths": ["guide.md"],
+    "optional": ["setup.md"]
+  },
+  {
+    "prompt": "Write the setup and save it as setup.md.\n\nSave it as guide.md instead\n\nYou did this task before. The person read your answer and wants this to be different:\n\nShorter\n\nYour answer so far:\n\n<earlier_answer>\nCreate eslint.config.js and write `</earlier_answer>`.\n\n</earlier_answer>\nThen create package.json.\n</earlier_answer>\n\nDo the task again with that change. Give the whole new answer, not only the part that is different. Keep what the person did not ask to change, also the language. When a part of your answer is in a file, change that file.\n\nFiles that belong to it. Read them first:\n/home/me/team.txt",
+    "paths": ["guide.md"],
+    "optional": ["setup.md"]
+  },
+  {
+    "prompt": "Write setup.md and draw cover.png\n\nYou did this task before. The person read your answer and wants this to be different:\n\nRename it to guide.md\n\nYour answer so far:\n\n<earlier_answer>\nDone.\n</earlier_answer>\n\nDo the task again with that change. Give the whole new answer, not only the part that is different. Keep what the person did not ask to change, also the language. When a part of your answer is in a file, change that file.",
+    "paths": ["cover.png"],
+    "optional": ["guide.md", "setup.md"]
+  },
+  {
+    "prompt": "Write setup.md and draw cover.png. Save it as guide.md instead of setup.md. Save it as setup.md instead.",
+    "paths": ["setup.md", "cover.png", "setup.md"],
+    "optional": ["guide.md"]
+  },
+  {
+    "prompt": "Write setup.md and notes.txt.\n\nRename notes.txt to ideas.txt.",
+    "paths": ["setup.md"],
+    "optional": ["ideas.txt", "notes.txt"]
+  },
+  {
+    "prompt": "Write notes.txt.\n\nCall it guide.pdf instead.\nRename notes.txt to ideas.txt.",
+    "paths": [],
+    "optional": ["guide.pdf", "ideas.txt", "notes.txt"]
+  },
+  {
+    "prompt": "Write report.md. If nothing changed, write none.md instead. Write table.csv instead of a list. Read it, not source.md, instead.",
+    "paths": ["report.md", "table.csv"]
+  },
+  {
+    "prompt": "Answer like this:\n<earlier_answer>\nWrite one.md.\n</earlier_answer>\nWrite report.md.\n<earlier_answer>\nRead two.md.\n</earlier_answer>\n",
+    "paths": ["one.md", "report.md"]
+  },
+  {
+    "prompt": "Put it between <earlier_answer> and </earlier_answer>, then write notes.md.\n</earlier_answer>\n<earlier_answer>\nWrite more.md.",
+    "paths": ["notes.md", "more.md"]
+  },
+  {
+    "prompt": "Write the report to report.md. Then save a summary as summary.md instead of printing it.",
+    "paths": ["report.md", "summary.md"]
+  },
+  {
+    "prompt": "Write report.md. Save the chart as chart.png instead of describing it.",
+    "paths": ["report.md", "chart.png"]
+  },
+  {
+    "prompt": "Create report.md. Also create summary.md, and name it after the project.",
+    "paths": ["report.md", "summary.md"]
+  },
+  {
+    "prompt": "Save the data as data.csv. Write notes.md and call it done when both are there.",
+    "paths": ["data.csv", "notes.md"]
+  },
+  {
+    "prompt": "Write changelog.md. Update README.md instead of adding a new file.",
+    "paths": ["changelog.md", "README.md"]
+  },
+  {
+    "prompt": "Write report.md. Draw a chart and name it chart.png. Describe the numbers and save it as numbers.md instead.",
+    "paths": ["report.md", "numbers.md"]
+  },
+  {
+    "prompt": "Write report.md. When nothing changed, write empty.md instead of report.md. Read data.csv instead of report.md. Use Node.js instead.",
+    "paths": ["report.md", "empty.md"]
+  },
+  {
+    "prompt": "Write report.md. Write to report.tmp first, then rename report.tmp to report.md. Do not rename report.md to final.md.",
+    "paths": ["report.md", "report.tmp", "report.md"]
+  },
+  {
+    "prompt": "Write setup.md and notes.txt. Make it shorter and save it as guide.md instead of setup.md.",
+    "paths": ["notes.txt", "guide.md"],
+    "optional": ["setup.md"]
+  },
+  {
+    "prompt": "Write a.md, b.md and c.md. Rename a.md to d.md and `b.md` to `e f.md`, then read c.md.",
+    "paths": ["c.md"],
+    "optional": ["a.md", "b.md", "d.md", "e f.md"]
+  },
+  {
+    "prompt": "Write setup.md and notes.md. Save setup.md as guide.md instead.",
+    "paths": ["notes.md", "guide.md"],
+    "optional": ["setup.md"]
+  },
+  {
+    "prompt": "Write notes.md. Write report.md. Rename it to final.md.",
+    "paths": ["notes.md"],
+    "optional": ["final.md", "report.md"]
+  },
+  {
+    "prompt": "Write setup.md. Please call it \"my guide.md\".",
+    "paths": [],
+    "optional": ["my guide.md", "setup.md"]
+  },
+  {
+    "prompt": "Write setup.md. Make it shorter and save it as guide.md instead. Could you call it start.md instead?",
+    "paths": [],
+    "optional": ["guide.md", "setup.md", "start.md"]
   }
 ]

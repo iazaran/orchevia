@@ -42,7 +42,7 @@ export function startProblem(start: TemplateStart): string | null {
   const mail = kind === 'newMail';
   const files = kind === 'folderChanged';
   if (
-    (words !== undefined && !mail && !isWebKind(kind)) ||
+    (words !== undefined && !mail && kind !== 'newMessage' && !isWebKind(kind)) ||
     (pattern !== undefined && !files) ||
     (folder === true && !mail && !files)
   )
@@ -117,6 +117,8 @@ export function startNext(start: TemplateStart): string {
   switch (start.kind) {
     case 'newMail':
       return 'Next you choose the mailbox. Orchevia only reads it.';
+    case 'newMessage':
+      return 'Next you choose the service that the messages come from.';
     case 'newEntry':
       return 'Next you enter the address of the site.';
     case 'pageChanged':

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { HelpMark } from './HelpMark';
 import { LinkedText } from './LinkedText';
+import { MenuButton } from './Menu';
 import { Notice } from './Notice';
 import { useWaitingRecords, WaitingRecords } from './WaitingRecords';
 import { StartWarningButton } from './Preflight';
@@ -8,12 +9,13 @@ import { UnsureActions, useUnsureActions, WaitingRuns } from './WaitingRuns';
 import { asWritten, entryWords, shown } from '../lib/language';
 import { mergeActiveRuns } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
+import { isAboutChat, runsWaiting, saysItWaits } from '../lib/inbox';
 import { olderComputer } from '../lib/lookout';
-import { heldBy } from '../lib/nested';
 import { getBackend, mayEdit, mayRun } from '../lib/backend';
 import { OTHER_AIS_KIND } from '../lib/other-ais';
 import { formatRelative, formatTime } from '../lib/time';
 import { START_CHECK } from '../lib/preflight';
+import { PHONE, useMedia } from '../lib/use-media';
 import { useAppStore } from '../store';
 
 export function InboxView(): React.JSX.Element {
@@ -37,9 +39,7 @@ export function InboxView(): React.JSX.Element {
   const activeRuns = useAppStore((s) => s.activeRuns);
   // Those stand above with their question.
   const asking = new Set(
-    mergeActiveRuns(runs, activeRuns)
-      .filter((run) => run.status === 'paused' && heldBy(run) === null)
-      .map((run) => run.id),
+    runsWaiting(mergeActiveRuns(runs, activeRuns)).map((run) => run.id),
   );
   // A decision on another device or a new run changes them.
   const { tables, late: tablesLate } = useWaitingRecords(
@@ -50,11 +50,8 @@ export function InboxView(): React.JSX.Element {
   const visible = notifications.filter(
     (n) =>
       (showRead || !n.read) &&
-      !(
-        !showRead &&
-        ['approval', 'feedback'].includes(n.kind) &&
-        asking.has(n.runId ?? '')
-      ) &&
+      !isAboutChat(n) &&
+      !(!showRead && saysItWaits(n, asking)) &&
       // The tables stand above.
       !(!showRead && n.kind === 'records' && someWait),
   );
@@ -132,7 +129,7 @@ export function InboxView(): React.JSX.Element {
     else setView('automations');
   };
 
-  const unread = notifications.filter((n) => !n.read).length;
+  const unread = notifications.filter((n) => !n.read && !isAboutChat(n)).length;
 
   const markAllRead = (): void => {
     if (markingAll) return;
@@ -149,6 +146,9 @@ export function InboxView(): React.JSX.Element {
       }
     })();
   };
+
+  const phone = useMedia(PHONE);
+  const readLabel = showRead ? 'Show only new' : 'Show what you read';
 
   return (
     <>
@@ -168,32 +168,60 @@ export function InboxView(): React.JSX.Element {
           What needs you, and what went wrong.
         </span>
         <div className="topbar-actions">
-          <button className="btn" onClick={() => setShowRead(!showRead)}>
-            {showRead ? 'Show only new' : 'Show what you read'}
-          </button>
-          {mayRun() && (
-            <button
-              className="btn"
-              disabled={markingAll || unread === 0}
-              onClick={markAllRead}
-            >
-              {markingAll ? 'Marking…' : 'Mark all read'}
-            </button>
+          {!phone && (
+            <>
+              <button className="btn" onClick={() => setShowRead(!showRead)}>
+                {readLabel}
+              </button>
+              {mayRun() && (
+                <button
+                  className="btn"
+                  disabled={markingAll || unread === 0}
+                  onClick={markAllRead}
+                >
+                  {markingAll ? 'Marking…' : 'Mark all read'}
+                </button>
+              )}
+              <button
+                className="btn btn-ghost"
+                data-help="inbox-records"
+                onClick={() => openRecords(null)}
+              >
+                Entries for your tables <span aria-hidden="true">→</span>
+              </button>
+            </>
           )}
-          <button
-            className="btn btn-ghost"
-            data-help="inbox-records"
-            onClick={() => openRecords(null)}
-          >
-            Entries for your tables <span aria-hidden="true">→</span>
-          </button>
-          <button
-            className="btn btn-ghost"
-            data-help="inbox-sent"
-            onClick={() => setView('sent')}
-          >
-            Sent and changed <span aria-hidden="true">→</span>
-          </button>
+          {phone && (
+            <MenuButton
+              help="inbox-records"
+              label="More for the Inbox"
+              items={[
+                {
+                  id: 'records',
+                  label: 'Entries for your tables',
+                  icon: 'file',
+                  onSelect: () => openRecords(null),
+                },
+                {
+                  id: 'read',
+                  label: readLabel,
+                  icon: 'eye',
+                  onSelect: () => setShowRead(!showRead),
+                },
+                ...(mayRun()
+                  ? [
+                      {
+                        id: 'all-read',
+                        label: 'Mark all read',
+                        icon: 'check' as const,
+                        disabled: markingAll || unread === 0,
+                        onSelect: markAllRead,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          )}
         </div>
       </div>
       <div className="view">

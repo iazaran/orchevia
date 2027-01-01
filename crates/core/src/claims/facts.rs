@@ -1184,6 +1184,7 @@ impl Reading {
             .iter()
             .map(|clause| self.content(clause))
             .collect();
+        let bases: Vec<(usize, Base)> = facts.iter().map(|fact| (fact.clause, fact.base)).collect();
         let limits: Vec<(usize, String)> = facts
             .iter()
             .filter_map(|fact| Some((fact.clause, limit(fact)?)))
@@ -1247,7 +1248,9 @@ impl Reading {
             };
             fact.stance = open;
             fact.promised = confirmed || guaranteed;
-            if !matches!(fact.base, Base::Date | Base::Time) {
+            if fact.base == Base::Price {
+                fact.words = self.priced(sentence, &bases, fact.clause);
+            } else if !matches!(fact.base, Base::Date | Base::Time) {
                 fact.words = words[fact.clause].clone();
             }
             if fact.base == Base::Available {
@@ -1321,11 +1324,57 @@ impl Reading {
 
     /// Words that say what a promise is about when no list knows them.
     fn content(&self, clause: &Clause) -> Vec<String> {
+        let words = Words::get();
+        let counts = |word: &str| word.chars().count() >= 4 && !words.ignores(word);
+        self.words_of(clause.from, clause.to, counts)
+    }
+
+    /// What a price is for: the words beside it, and those before it up to the
+    /// price of another thing, as in "Basic haircut — 30 EUR".
+    fn priced(&self, sentence: &Sentence, facts: &[(usize, Base)], at: usize) -> Vec<String> {
+        let words_of = |from: usize, to: usize| {
+            let counts = |word: &str| Words::get().tells_apart(word);
+            self.words_of(from, to, counts)
+        };
+        let of = |clause: &Clause| words_of(clause.from, clause.to);
+        let has_price = |at: usize| facts.contains(&(at, Base::Price));
+        let (before, after) = sentence.clauses.split_at(at);
+        let Some((own, after)) = after.split_first() else {
+            return Vec::new();
+        };
+        let mut found = of(own);
+        found.extend(
+            own.header
+                .into_iter()
+                .flat_map(|(from, to)| words_of(from, to)),
+        );
+        for (index, clause) in before.iter().enumerate().rev() {
+            if !has_price(index) {
+                found.extend(of(clause));
+            } else if sentence.table.is_none() {
+                break;
+            }
+        }
+        if found.is_empty() && !after.is_empty() && !has_price(at + 1) {
+            found.extend(of(&after[0]));
+        }
+        let heading = sentence.heading.and_then(|above| self.sentences.get(above));
+        found.extend(
+            heading
+                .into_iter()
+                .flat_map(|above| words_of(above.from, above.to)),
+        );
+        found.sort_unstable();
+        found.dedup();
+        found
+    }
+
+    fn words_of(&self, from: usize, to: usize, counts: impl Fn(&str) -> bool) -> Vec<String> {
         let text = &self.text;
         let words = Words::get();
         let mut found = Vec::new();
-        let mut covered = clause.from;
-        for at in clause.from..clause.to {
+        let mut covered = from;
+        for at in from..to {
             for marks in [
                 &text.topics,
                 &text.things,
@@ -1341,8 +1390,7 @@ impl Reading {
                 continue;
             }
             let Some(word) = text.word(at) else { continue };
-            let small = word.chars().count() < 4
-                || words.ignores(word)
+            let small = !counts(word)
                 || words.month(word).is_some()
                 || words.weekday(word).is_some()
                 || words.number(word).is_some();

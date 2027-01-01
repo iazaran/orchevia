@@ -11,7 +11,7 @@ import {
 } from '../lib/personal';
 import { taskOf } from '../lib/repeated-work';
 import { builtinTemplates } from '../lib/templates';
-import { createEmptyWorkflow } from '../lib/workflow';
+import { createEmptyWorkflow, createSampleWorkflow } from '../lib/workflow';
 import { localDayStart } from '../lib/dashboard';
 import { daysInMonth, emptyUsageSummary, formatUsd } from '../lib/usage';
 import { setUiMode } from '../lib/ui-mode';
@@ -69,7 +69,7 @@ it('keeps drafts and attention visible while switching the amount shown on Home'
   render(<HomeView />);
   const box = screen.getByLabelText('Describe what you want done');
   expect(screen.getByRole('heading', { name: 'Needs you' })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Draft a workflow' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Build with AI' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Apps' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Teach by example' })).toBeVisible();
   expect(
@@ -110,7 +110,7 @@ it('keeps monthly usage even with no recent runs in Simple', async () => {
     usage.totals.agentAttempts = 3;
     vi.spyOn(getBackend(), 'usageSummary').mockResolvedValue(usage);
     render(<HomeView />);
-    const month = screen.getByRole('region', { name: 'Usage this month' });
+    const month = await screen.findByRole('region', { name: 'Usage this month' });
     expect(await within(month).findByText('Tokens unknown')).toBeVisible();
   } finally {
     act(() => setUiMode('advanced'));
@@ -121,12 +121,18 @@ it('drafts a typed goal in the generator and starts from a kind of work', () => 
   seed();
   render(<HomeView />);
   const goal = screen.getByLabelText('Describe what you want done');
-  const draft = screen.getByRole('button', { name: /Draft a workflow/ });
-  expect(draft).toBeDisabled();
+  const draft = screen.getByRole('button', { name: /Build with AI/ });
+  // Without a text it opens too, and helps to find the words.
+  fireEvent.click(draft);
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'workflows',
+    pendingIntent: { kind: 'generate', goal: '' },
+  });
+  useAppStore.setState({ view: 'home', pendingIntent: null });
   fireEvent.click(screen.getByRole('button', { name: /Turn meeting notes/ }));
   expect(goal).toHaveValue('Turn meeting notes into action items and a follow-up email');
   fireEvent.click(draft);
-  expect(useAppStore.getState().pendingIntent).toEqual({
+  expect(useAppStore.getState().pendingIntent).toMatchObject({
     kind: 'generate',
     goal: 'Turn meeting notes into action items and a follow-up email',
   });
@@ -153,7 +159,8 @@ it('does a task once, right away, without adding a workflow', async () => {
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([]);
   fireEvent.click(now);
-  await waitFor(() => expect(useAppStore.getState().view).toBe('agents'));
+  await waitFor(() => expect(useAppStore.getState().connectAiOpen).toBe(true));
+  expect(useAppStore.getState().view).toBe('home');
   useAppStore.setState({ view: 'home' });
   // Several, and none for everyday tasks: Orchevia asks instead of guessing.
   await backend.saveAgentProfile({
@@ -448,8 +455,16 @@ it('offers a person who has not opened setup a sample and the setup questions', 
   useAppStore.setState({ runs: [], firstResultOpen: false, wizardOpen: false });
   render(<HomeView />);
   const setup = screen.getByRole('region', { name: /Get set up/ });
-  fireEvent.click(await within(setup).findByRole('button', { name: 'Run a sample' }));
-  expect(useAppStore.getState().firstResultOpen).toBe(true);
+  // The example opens at once, and nothing else on the page leads to it or asks
+  // about the work again.
+  fireEvent.click(await within(setup).findByRole('button', { name: 'Try an example' }));
+  expect(
+    screen.getByRole('dialog', { name: 'Example with made-up invoices' }),
+  ).toBeInTheDocument();
+  expect(useAppStore.getState().firstResultOpen).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Close the example' }));
+  expect(screen.getAllByRole('button', { name: 'Try an example' })).toHaveLength(1);
+  expect(screen.queryByRole('region', { name: 'Make Orchevia yours' })).toBeNull();
   fireEvent.click(within(setup).getByRole('button', { name: 'Answer setup questions' }));
   expect(useAppStore.getState().wizardOpen).toBe(true);
   useAppStore.setState({ firstResultOpen: false, wizardOpen: false });
@@ -490,7 +505,7 @@ it('lists what needs you, the setup left and recent work', () => {
   expect(done).toHaveClass('done');
   expect(done).toHaveTextContent('(done)');
   fireEvent.click(within(setup).getAllByRole('button', { name: 'Start' })[0]!);
-  expect(useAppStore.getState().view).toBe('agents');
+  expect(useAppStore.getState().connectAiOpen).toBe(true);
   useAppStore.setState({ view: 'home' });
   const workflows = screen.getByRole('region', { name: 'Your workflows' });
   fireEvent.click(within(workflows).getByRole('button', { name: 'Run Weekly report' }));
@@ -878,9 +893,73 @@ it('keeps the figures and the chart out of a fresh install', () => {
   render(<HomeView />);
   expect(screen.queryByRole('region', { name: 'Workspace at a glance' })).toBeNull();
   expect(screen.queryByRole('region', { name: /Activity/ })).toBeNull();
-  expect(screen.getByText('Nothing is running.')).toBeInTheDocument();
-  expect(screen.getByText('All clear.')).toBeInTheDocument();
+  // Nor what is empty: work that has not begun needs nothing and costs nothing.
+  for (const name of ['Running now', 'Up next', 'Recent runs', 'Needs you'])
+    expect(screen.queryByRole('region', { name })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Usage this month' })).toBeNull();
   expect(screen.getByRole('region', { name: /Get set up · 0 of 3/ })).toBeInTheDocument();
+});
+
+it('leaves the sample of Orchevia out until there is work of the person', () => {
+  seed();
+  const sample = createSampleWorkflow();
+  const at = new Date().toISOString();
+  const stored = { ...useAppStore.getState().workflows[0]!, id: 'mine', name: 'Mine' };
+  useAppStore.setState({
+    runs: [],
+    workflows: [
+      {
+        id: sample.id,
+        name: sample.name,
+        definition: sample,
+        createdAt: at,
+        updatedAt: at,
+      },
+    ],
+  });
+  render(<HomeView />);
+  expect(screen.queryByRole('region', { name: 'Your workflows' })).toBeNull();
+  act(() => {
+    const { workflows } = useAppStore.getState();
+    useAppStore.setState({ workflows: [...workflows, stored] });
+  });
+  const list = screen.getByRole('region', { name: 'Your workflows' });
+  expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+});
+
+it('puts what waits for an answer above the question, and its number opens it', async () => {
+  seed();
+  render(<HomeView />);
+  const needs = screen.getByRole('region', { name: 'Needs you' });
+  expect(needs.nextElementSibling).toHaveClass('home-hero');
+  const { openRunInRuns } = useAppStore.getState();
+  const open = vi.fn(() => Promise.resolve(true));
+  act(() => useAppStore.setState({ openRunInRuns: open }));
+  fireEvent.click(screen.getByRole('button', { name: '1 waiting for you' }));
+  await waitFor(() => expect(open).toHaveBeenCalledWith('r-wait'));
+  act(() => useAppStore.setState({ openRunInRuns }));
+  // A failure holds nothing up: it stands below the question.
+  act(() =>
+    useAppStore.setState({
+      runs: useAppStore.getState().runs.filter(({ id }) => id !== 'r-wait'),
+    }),
+  );
+  expect(
+    screen.getByRole('region', { name: 'Needs you' }).previousElementSibling,
+  ).toHaveClass('home-hero');
+});
+
+it('offers the assistant that a goal describes', () => {
+  seed();
+  render(<HomeView />);
+  fireEvent.change(screen.getByLabelText('Describe what you want done'), {
+    target: { value: 'Answer guests’ messages, but I want to read each answer first' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Assistant: Front desk' }));
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'assistants',
+    assistantOpen: 'front-desk',
+  });
 });
 
 it('finds views, workflows, templates and drafts from a long query', () => {
@@ -906,9 +985,9 @@ it('finds views, workflows, templates and drafts from a long query', () => {
   expect(useAppStore.getState().templateQuery).toBe('Social Video Cuts');
 
   fireEvent.change(box, { target: { value: 'summarize my inbox every morning' } });
-  const draft = screen.getByRole('option', { name: /Draft a workflow/ });
+  const draft = screen.getByRole('option', { name: /Build with AI/ });
   fireEvent.click(draft);
-  expect(useAppStore.getState().pendingIntent).toEqual({
+  expect(useAppStore.getState().pendingIntent).toMatchObject({
     kind: 'generate',
     goal: 'summarize my inbox every morning',
   });
@@ -965,7 +1044,22 @@ it('reads schedules again every 30 seconds so Up next moves on', () => {
 it('offers personal setup until the person tells it about their work', async () => {
   seed();
   localStorage.clear();
-  useAppStore.setState({ wizardOpen: false });
+  // Everything works: the steps, which ask for the same, are gone.
+  useAppStore.setState({
+    wizardOpen: false,
+    profiles: [createDefaultProfile('claude')],
+    watchers: [
+      {
+        id: 'w',
+        name: 'New mail',
+        workflowId: useAppStore.getState().workflows[0]!.id,
+        kind: 'newMail',
+        repoDir: '',
+        checkIntervalSecs: 300,
+        enabled: false,
+      },
+    ],
+  });
   render(<HomeView />);
   const offer = await screen.findByRole('region', { name: 'Make Orchevia yours' });
   fireEvent.click(within(offer).getByRole('button', { name: 'Personalize' }));
@@ -1000,12 +1094,29 @@ it('shows ideas and ready-made workflows for the person’s work', async () => {
   expect(useAppStore.getState().pendingIntent).toEqual({
     kind: 'generate',
     goal: 'Build a 5-day Rome itinerary',
+    from: { view: 'home', templateQuery: '' },
   });
   expect(useAppStore.getState()).toMatchObject({ view: 'workflows', ...box });
-  fireEvent.click(screen.getByRole('button', { name: 'Draft a workflow' }));
-  expect(useAppStore.getState()).toMatchObject({ homeTask: '', homeFiles: [] });
+  // “New in this version” further down has the same button, without the task.
+  fireEvent.click(screen.getAllByRole('button', { name: 'Build with AI' })[0]!);
+  // The box keeps both until the workflow exists.
+  expect(useAppStore.getState()).toMatchObject(box);
   expect(useAppStore.getState().pendingIntent).toMatchObject({
     goal: expect.stringContaining('invoices.pdf') as string,
+  });
+});
+
+it('takes files along to the builder also without a description', () => {
+  seed();
+  useAppStore.setState({ homeTask: '', homeFiles: ['/home/me/invoices.pdf'] });
+  render(<HomeView />);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Build with AI' })[0]!);
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'workflows',
+    pendingIntent: {
+      kind: 'generate',
+      goal: 'It works with files such as invoices.pdf, which it asks for at the start.',
+    },
   });
 });
 
@@ -1175,16 +1286,16 @@ it('knows the work as soon as the first task closes, and still offers the setup'
 it('names the key for a draft only where there is a keyboard', () => {
   __setMockBackendForTests();
   const { unmount } = render(<HomeView />);
-  expect(screen.getByText(/Draft a workflow/, { selector: 'span' })).toHaveTextContent(
-    'Draft a workflow ( Ctrl + Enter ) and check it before it runs.',
+  expect(screen.getByText(/Build with AI/, { selector: 'span' })).toHaveTextContent(
+    'Does the work come back? Build with AI ( Ctrl + Enter ), and check the steps before they run.',
   );
   unmount();
   vi.stubGlobal('matchMedia', (query: string) =>
     Object.assign(new EventTarget(), { matches: query === TOUCH }),
   );
   render(<HomeView />);
-  expect(screen.getByText(/Draft a workflow/, { selector: 'span' })).toHaveTextContent(
-    'Draft a workflow and check it before it runs.',
+  expect(screen.getByText(/Build with AI/, { selector: 'span' })).toHaveTextContent(
+    'Does the work come back? Build with AI, and check the steps before they run.',
   );
   vi.unstubAllGlobals();
 });

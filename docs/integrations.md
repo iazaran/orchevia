@@ -3,7 +3,7 @@
 Orchevia integrates with developer systems through tools you already
 authenticated — never through Orchevia-owned credentials.
 
-Choose from 132 MCP setups under **Settings → Apps** or add a server of your own.
+Choose from 144 MCP setups under **Settings → Apps** or add a server of your own.
 Check which tools it offers before using one in a workflow.
 
 ## Priority order
@@ -406,6 +406,16 @@ In **Settings → Apps → + Add an app**, search for the service by name. The f
 
 The four browser sign-ins depend on the provider and your account. Check the tools it returns before running a workflow.
 
+Twelve more came in 1.5.0. Most of them are for everyday work and open a sign-in in your browser:
+
+- [Dropbox](https://help.dropbox.com/integrations/connect-dropbox-mcp-server) lets only programs that it knows sign in directly. For Orchevia, make your own app in its App Console once. The setup lists the permissions.
+- [Fastmail](https://www.fastmail.com/help/articles/15869557281295/), [Cal.com](https://cal.com/docs/mcp-server), [TickTick](https://help.ticktick.com/articles/7438129581631995904), [Readwise](https://readwise.io/mcp) and [Tally](https://developers.tally.so/api-reference/mcp) are for your mail, meetings, tasks, reading and forms.
+- [Mailchimp](https://mailchimp.com/developer/mcp/guides/connect), [Bitly](https://dev.bitly.com/bitly-mcp/) and [Semrush](https://developer.semrush.com/api/v4/semrush-mcp/server-setup/) are for newsletters, short links and search results.
+- [Qonto](https://docs.qonto.com/mcp/overview) and [Mollie](https://docs.mollie.com/docs/mollie-mcp-server) work with your money. Put an approval before a step that creates or changes something there.
+- [Azure DevOps](https://github.com/microsoft/azure-devops-mcp) runs on your computer with Microsoft's own program.
+
+The MCP server of [Stripe](https://docs.stripe.com/mcp) takes only an agent API key or a browser sign-in from 11 January 2027. Other keys stop working there, restricted ones too. This is not about the ready actions of the business app Stripe, which keep their own key.
+
 Open **Settings → Apps → + Add an app** and pick a setup, or choose **Another app** for one that is not in the list. A setup fills in the command and arguments, lists how to sign in, writes
 the `export` lines for your shell profile, checks which of those variables the
 running app can see (names only, never values), and lists tools you can call.
@@ -451,7 +461,7 @@ app was started from. Remote services run through
 [`mcp-remote`](https://github.com/punkpeye/mcp-remote), which signs in through your
 browser and keeps its tokens in `~/.mcp-auth`; a header such as
 `Authorization:Bearer ${STRIPE_AGENT_API_KEY}` holds only the variable name, and
-`mcp-remote` expands it. Setups with a placeholder (a folder, a repository or a
+`mcp-remote` expands it. To try such a command in a terminal, put the header in single quotes. Setups with a placeholder (a folder, a repository or a
 project reference) cannot be saved until you replace it.
 
 For public documentation, [Microsoft Learn](https://github.com/MicrosoftDocs/mcp)
@@ -493,6 +503,12 @@ credentials, private code and personal data out of the query.
 |                  | Egnyte                 | `npx -y mcp-remote https://mcp-server.egnyte.com/mcp`                                                                    | Browser                                                                                                 |
 |                  | IFTTT                  | `npx -y mcp-remote https://ifttt.com/mcp`                                                                                | Browser                                                                                                 |
 |                  | Make                   | `npx -y mcp-remote https://mcp.make.com/v2`                                                                              | Browser                                                                                                 |
+|                  | Dropbox                | `npx -y mcp-remote https://mcp.dropbox.com/mcp 3334 --static-oauth-client-info …`                                        | `DROPBOX_APP_KEY` and `DROPBOX_APP_SECRET` of your own Dropbox app, then browser sign-in                |
+|                  | Fastmail               | `npx -y mcp-remote https://api.fastmail.com/mcp`                                                                         | Browser (choose read, write or send)                                                                    |
+|                  | Cal.com                | `npx -y mcp-remote https://mcp.cal.com/mcp?toolsets=…`                                                                   | Browser                                                                                                 |
+|                  | TickTick               | `npx -y mcp-remote https://mcp.ticktick.com`                                                                             | Browser                                                                                                 |
+|                  | Readwise               | `npx -y mcp-remote https://mcp2.readwise.io/mcp`                                                                         | Browser                                                                                                 |
+|                  | Tally                  | `npx -y mcp-remote https://api.tally.so/mcp`                                                                             | Browser                                                                                                 |
 | Business & sales | Attio                  | `npx -y mcp-remote https://mcp.attio.com/mcp`                                                                            | Browser                                                                                                 |
 |                  | HubSpot                | `npx -y mcp-remote https://mcp.hubspot.com 3334 --static-oauth-client-info …`                                            | `HUBSPOT_MCP_CLIENT_ID` and `HUBSPOT_MCP_CLIENT_SECRET` of your own MCP connector, then browser sign-in |
 |                  | Pipedrive              | `npx -y mcp-remote https://mcp.pipedrive.ai/mcp`                                                                         | Browser                                                                                                 |
@@ -507,6 +523,11 @@ credentials, private code and personal data out of the query.
 |                  | Lusha                  | `npx -y mcp-remote https://mcp.lusha.com/mcp`                                                                            | Browser                                                                                                 |
 |                  | Instantly              | `npx -y mcp-remote https://mcp.instantly.ai`                                                                             | Browser                                                                                                 |
 |                  | PayPal                 | `npx -y mcp-remote https://mcp.paypal.com/mcp`                                                                           | Browser                                                                                                 |
+|                  | Mailchimp              | `npx -y mcp-remote https://mcp.mailchimp.com/mcp`                                                                        | Browser (reads only until you allow Write or Send)                                                      |
+|                  | Bitly                  | `npx -y mcp-remote https://api-ssl.bitly.com/v4/mcp`                                                                     | Browser                                                                                                 |
+|                  | Qonto                  | `npx -y mcp-remote https://mcp.qonto.com/mcp`                                                                            | Browser (owner, admin or accountant; others when allowed)                                               |
+|                  | Mollie                 | `npx -y mcp-remote https://mcp.mollie.com/mcp`                                                                           | Browser                                                                                                 |
+|                  | Semrush                | `npx -y mcp-remote https://mcp.semrush.com/v2/mcp`                                                                       | Browser (plan with API units)                                                                           |
 | Travel & sports  | Kiwi.com flights       | `npx -y mcp-remote https://mcp.kiwi.com`                                                                                 | None                                                                                                    |
 |                  | Airbnb search          | `npx -y @openbnb/mcp-server-airbnb`                                                                                      | None                                                                                                    |
 |                  | Open-Meteo weather     | `npx -y -p open-meteo-mcp-server open-meteo-mcp-server`                                                                  | None                                                                                                    |
@@ -532,6 +553,7 @@ credentials, private code and personal data out of the query.
 |                  | Postman                | `npx -y @postman/postman-mcp-server`                                                                                     | `POSTMAN_API_KEY`                                                                                       |
 |                  | SonarQube              | `docker run -i --rm --init -e SONARQUBE_TOKEN -e SONARQUBE_ORG --env=SONARQUBE_READ_ONLY=true sonarsource/sonarqube-mcp` | `SONARQUBE_TOKEN`; optional `SONARQUBE_ORG`                                                             |
 |                  | Mintlify               | `npx -y mcp-remote https://mcp.mintlify.com`                                                                             | Browser                                                                                                 |
+|                  | Azure DevOps           | `npx -y @azure-devops/mcp YOUR_ORGANIZATION`                                                                             | Microsoft sign-in at the first tool call                                                                |
 | Web & research   | Fetch web pages        | `uvx mcp-server-fetch`                                                                                                   | None                                                                                                    |
 |                  | AWS Knowledge          | `uvx fastmcp run https://knowledge-mcp.global.api.aws`                                                                   | None                                                                                                    |
 |                  | Context7               | `npx -y @upstash/context7-mcp`                                                                                           | Optional `CONTEXT7_API_KEY`                                                                             |
@@ -600,7 +622,7 @@ The [Nuxt UI server](https://ui.nuxt.com/docs/getting-started/ai/mcp) offers
 component and documentation searches and a list of examples. Its preset uses
 `npx -y mcp-remote https://ui.nuxt.com/mcp`. Searches go to Nuxt UI.
 
-Version 1.4 also offers [DeepWiki](https://docs.devin.ai/work-with-devin/deepwiki-mcp)
+Orchevia also offers [DeepWiki](https://docs.devin.ai/work-with-devin/deepwiki-mcp)
 for public repositories, [Astro Docs](https://docs.astro.build/en/guides/build-with-ai/)
 and [Svelte](https://svelte.dev/docs/ai/remote-setup). Each uses the existing Node.js
 bridge to a hosted server. They need no account. Queries leave your computer. Svelte
@@ -727,7 +749,7 @@ What the nodes become:
 | HTTP Request, RSS Read                                                                          | **Web page or service**, without the key                                                                                          |
 | Limit, Sort, Remove Duplicates, Split Out, Filter                                               | **Work on a list**. A Filter for one record becomes a Condition                                                                   |
 | If                                                                                              | **Condition**                                                                                                                     |
-| Edit Fields (Set)                                                                               | No step. The steps after it use its values. A fixed value becomes a question at the start with that answer                        |
+| Edit Fields (Set)                                                                               | **Work on a list** when it only picks fields that a list step or the end needs. Otherwise no step. [More](#edit-fields-from-n8n)  |
 | Slack, Discord, Telegram, Mattermost, Teams                                                     | **Send a message**. You choose who gets it                                                                                        |
 | Wait, up to 12 hours                                                                            | **Wait**                                                                                                                          |
 | Send and wait, Wait for a call, waits of more than 12 hours                                     | **Approval**. When it shows a text that a later step sends, you [approve the exact words](./execution.md#approve-the-exact-words) |
@@ -745,6 +767,40 @@ expression, and the step that needs it is not finished. `first()` and `last()` a
 it is certain that one item comes. The answer of a web address can have several, so there you finish the
 step yourself. An AI gets no more fields of the items than its task names in n8n. When a node reads several fields that Orchevia
 cannot know, each one becomes a question of its own, with the name of the field.
+
+#### Edit Fields from n8n
+
+It becomes the step **Work on a list** with **Keep only some fields** when both of these are true:
+
+- It only picks fields of the step before it, also with a new name, and leaves out all others.
+- Something needs these fields together. The run can end with them, or a Limit, Sort, Filter, Remove
+  Duplicates, Split Out or Aggregate comes after it.
+
+The steps after it then read its result, so a field that it left out does not come back. For example, a web
+address answers with this:
+
+```json
+{
+  "args": { "other": "drop-this" },
+  "headers": { "User-Agent": "demo-client", "Host": "example.invalid" },
+  "origin": "demo-origin",
+  "url": "https://example.invalid/get"
+}
+```
+
+Edit Fields is the last node. It picks `{{ $json.origin }}` as `origin` and
+`{{ $json.headers["User-Agent"] }}` as `User-Agent`. The run ends with this:
+
+```json
+{ "origin": "demo-origin", "User-Agent": "demo-client" }
+```
+
+Each value stays as it is. When n8n also turns one into a number, a yes or no, a list or an object, the report
+names the field.
+
+With a fixed value, an expression that does more than read one field, or **Include Other Input Fields**, it is
+not a step. The steps after it use its values, and a fixed value that they need becomes a question at the start
+with that answer. When the run ends there, its result is that of the step before, and the report says so.
 
 Files of more than 5 MB, files that are not complete and files with several nodes of the same name are
 refused with the reason. Remove pinned data in n8n when a file is too large.

@@ -53,7 +53,9 @@ you share a workflow as a file or a [routine](./share-a-routine.md), your knowle
 
 ## The first weeks
 
-Each job has the same way from trying to trusting:
+When a job works with your mails, **Connect mailbox** stands on its page until one is
+connected. A job for a folder asks for the folder, and one that reads a table asks for the
+table. Each job has the same way from trying to trusting:
 
 1. **Try it with made-up examples.** Invented mails and tables, with values that are missing or not
    clear. Nobody asks an AI for them again.
@@ -62,7 +64,8 @@ Each job has the same way from trying to trusting:
    compare that with what you did.
 4. **Let it repeat**, when you are sure. You choose the time, the mailbox or the folder.
 
-The page shows for each job where it is: _Not started_, _Works beside you_, _Repeats by itself_,
+Trying and starting a job open over the page of the assistant, and closing them brings you
+back to it. The page shows for each job where it is: _Not started_, _Works beside you_, _Repeats by itself_,
 _Paused_ or _Needs you_. Above the jobs stands what waits for you, and below them what the assistant
 did lately. A run that waits for your yes stays there, however many runs came after it.
 

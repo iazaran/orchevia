@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests, getBackend } from '../lib/backend';
 import { SHORTCUTS_SETTING } from '../lib/home-shortcuts';
 import {
@@ -42,11 +42,16 @@ beforeEach(() => {
 
 it('keeps a workflow at the top, runs it from there and takes it away again', async () => {
   const user = userEvent.setup();
+  useAppStore.setState({
+    workflows: [letters, { ...invoices, updatedAt: '2999-01-01T00:00:00Z' }],
+  });
   render(<HomeView />);
-  expect(screen.queryByRole('region', { name: 'Your shortcuts' })).toBeNull();
+  const top = screen.getByRole('region', { name: 'Your workflows' });
+  const first = (): HTMLElement => within(top).getAllByRole('listitem')[0]!;
+  // What changed last comes first, until the person keeps something there.
+  expect(first()).toHaveTextContent('Invoices');
   await user.click(screen.getByRole('button', { name: 'Keep Letters at the top' }));
-  const top = await screen.findByRole('region', { name: 'Your shortcuts' });
-  expect(within(top).getByText('You keep it here')).toBeInTheDocument();
+  await waitFor(() => expect(first()).toHaveTextContent('Letters'));
   expect(await getBackend().getSetting(SHORTCUTS_SETTING)).toBe(
     JSON.stringify([letters.id]),
   );
@@ -57,9 +62,22 @@ it('keeps a workflow at the top, runs it from there and takes it away again', as
     pendingIntent: { kind: 'run' },
   });
   await user.click(within(top).getByRole('button', { name: 'Keep Letters at the top' }));
-  await waitFor(() =>
-    expect(screen.queryByRole('region', { name: 'Your shortcuts' })).toBeNull(),
-  );
+  await waitFor(() => expect(first()).toHaveTextContent('Invoices'));
+});
+
+it('says why a workflow that changed long ago is among the first', async () => {
+  const at = new Date(Date.now() - 86_400_000).toISOString();
+  const many = Array.from({ length: 8 }, (_, number) => ({
+    ...stored(`New ${String(number)}`),
+    updatedAt: '2999-01-01T00:00:00Z',
+  }));
+  useAppStore.setState({ workflows: [letters, ...many] });
+  const stamp = { workflowId: letters.id, status: 'succeeded' as const, startedAt: at };
+  vi.spyOn(getBackend(), 'runStamps').mockResolvedValue([stamp, stamp, stamp]);
+  render(<HomeView />);
+  const top = screen.getByRole('region', { name: 'Your workflows' });
+  expect(await within(top).findByText('You ran it 3 times in two weeks')).toBeVisible();
+  expect(within(top).getAllByRole('listitem')[0]).toHaveTextContent('Letters');
 });
 
 it('keeps both of two quick choices', async () => {
@@ -71,8 +89,9 @@ it('keeps both of two quick choices', async () => {
       JSON.stringify([letters.id, invoices.id]),
     ),
   );
-  const top = await screen.findByRole('region', { name: 'Your shortcuts' });
-  await waitFor(() => expect(within(top).getAllByRole('listitem')).toHaveLength(2));
+  await waitFor(() =>
+    expect(screen.getAllByRole('button', { pressed: true })).toHaveLength(2),
+  );
 });
 
 it('offers tasks from the work of this person', async () => {
@@ -87,6 +106,16 @@ it('offers tasks from the work of this person', async () => {
 });
 
 it('shows only what has something to say in the simple view', () => {
+  useAppStore.setState({
+    runs: [
+      {
+        id: 'done',
+        workflowId: letters.id,
+        status: 'succeeded',
+        startedAt: new Date().toISOString(),
+      },
+    ],
+  });
   const { unmount } = render(<HomeView />);
   for (const name of ['Running now', 'Up next', 'Recent runs', 'Needs you'])
     expect(screen.getByRole('region', { name })).toBeInTheDocument();
@@ -97,9 +126,6 @@ it('shows only what has something to say in the simple view', () => {
     runs: [{ id: 'r', workflowId: letters.id, status: 'paused', startedAt: at }],
   });
   render(<HomeView />);
-  // What waits for the person stands directly below the question.
-  const needs = screen.getByRole('region', { name: 'Needs you' });
-  expect(needs.previousElementSibling).toHaveClass('home-hero');
   expect(screen.getByRole('region', { name: 'Recent runs' })).toBeInTheDocument();
   for (const name of ['Usage this month', 'At a glance', 'Activity · last 14 days'])
     expect(screen.getByRole('region', { name })).toBeVisible();

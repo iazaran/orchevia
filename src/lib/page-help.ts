@@ -8,8 +8,10 @@ export interface HelpWay {
   want: string;
   /** How it is done, in one or two sentences. */
   how: string;
-  /** The part of the page that it is about (`data-help`). */
+  /** The part of the page that it is about: a word of its `data-help`, or its id. */
   point?: string;
+  /** A browser that may only look cannot do it, so its Help leaves it out. */
+  acts?: true;
   go?: { label: string; action: HelpAction };
 }
 
@@ -22,11 +24,13 @@ export interface PageHelp {
   note?: string;
   /** Said first in a browser, where the page cannot do this. */
   inBrowser?: string;
+  /** Said instead in a browser that may only look. */
+  onlyLooking?: string;
   /** The guide in `docs`. */
   guide: string;
 }
 
-const DRAFT = { label: 'Describe it', action: 'draft' } as const;
+const DRAFT = { label: 'Build with AI', action: 'draft' } as const;
 
 export const PAGE_HELP: Record<View, PageHelp> = {
   home: {
@@ -40,7 +44,7 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       },
       {
         want: 'Have it done again and again',
-        how: 'Write it in the box and choose Draft a workflow. Your AI prepares the steps, and you check them before anything runs.',
+        how: 'Write it in the box and choose Build with AI. Your AI builds the steps, and you check them before anything runs. You can also choose it first and get help with the words.',
         point: 'home-draft',
       },
       {
@@ -108,7 +112,7 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       },
       {
         want: 'Let a job repeat',
-        how: 'Choose Let it repeat next to the job when its results are good. Pause all jobs stops everything at once.',
+        how: 'Choose Let it repeat next to the job when its results are good. A job for your mails asks for the mailbox first. Pause all jobs stops everything at once.',
       },
     ],
     note: 'An assistant prepares. It sends nothing, pays nothing and decides nothing by itself.',
@@ -120,7 +124,7 @@ export const PAGE_HELP: Record<View, PageHelp> = {
     ways: [
       {
         want: 'Make a new one',
-        how: 'Describe what should happen, and your AI drafts the steps. Or start from a template.',
+        how: 'Describe what should happen, and your AI builds the steps. Or start from a template.',
         go: DRAFT,
       },
       {
@@ -141,6 +145,7 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       {
         want: 'Go back to an earlier version',
         how: 'Every change is kept. Open the menu with the three dots and choose History.',
+        point: 'workflow-menu',
       },
     ],
     note: 'Steps shows the workflow as a plan to read. Map shows the same steps with their connections.',
@@ -164,7 +169,11 @@ export const PAGE_HELP: Record<View, PageHelp> = {
         how: 'Import takes the file of another person, and workflows of n8n. You see what it may do before you add it.',
         point: 'template-import',
       },
-      { want: 'Nothing fits?', how: 'Describe it, and your AI drafts it.', go: DRAFT },
+      {
+        want: 'Nothing fits?',
+        how: 'Describe your work, and your AI builds the workflow.',
+        go: DRAFT,
+      },
     ],
     note: 'Adding a template runs nothing.',
     guide: 'getting-started.md',
@@ -184,15 +193,47 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       },
       {
         want: 'Correct an answer',
-        how: 'Change the text of the step and go on with your words. You can also turn the correction into a check for next time.',
+        how: 'Below the answer to a task from Home, say what should be different. In a workflow, change the text of the step and go on with your words. You can also turn the correction into a check for next time.',
       },
       {
-        want: 'Know what is certain',
-        how: 'What is certain in a run shows what was looked at, and what only an AI says.',
+        want: 'Know what really ran',
+        how: 'Checks in this run shows each test and check with how it ended, and what only an AI says.',
+      },
+      {
+        want: 'See what was really sent',
+        how: 'Sent and changed lists every message and change of all runs, with its answer from the other side.',
+        point: 'runs-sent',
       },
     ],
     note: 'Nothing is sent twice when you go on with a run. If Orchevia cannot know whether something was sent, it asks you.',
     guide: 'execution.md',
+  },
+  conversations: {
+    title: 'Conversations',
+    what: 'Everybody who wrote to you on WhatsApp, Telegram, Slack, Discord or Teams, with every message and every answer.',
+    inBrowser:
+      'You connect a service in Orchevia on your computer. Here you can read, answer and give a conversation back.',
+    onlyLooking:
+      'This browser is set to “View only”, so here you can read. To answer or to give a conversation back, choose “Run and approve” for it on the computer, in Connected devices.',
+    ways: [
+      {
+        want: 'Answer a customer yourself',
+        how: 'Open the conversation and write. Workflows stay quiet there until you give it back to them.',
+        point: 'conversations-list',
+        acts: true,
+      },
+      {
+        want: 'See who needs you',
+        how: 'Those who wait for you stand at the top, with the reason. They stay there until you answered or gave them back.',
+      },
+      {
+        want: 'Let messages come in',
+        how: 'Connect a service once, then choose the workflow that answers.',
+        point: 'conversations-services',
+      },
+    ],
+    note: 'An answer goes back to the same service and the same chat. Orchevia keeps conversations on this computer.',
+    guide: 'messages.md',
   },
   inbox: {
     title: 'Inbox',
@@ -206,11 +247,6 @@ export const PAGE_HELP: Record<View, PageHelp> = {
         want: 'Check entries for your tables',
         how: 'Values that were unclear, double or unusual wait under Entries for your tables. You decide them together.',
         point: 'inbox-records',
-      },
-      {
-        want: 'See what was really sent',
-        how: 'Sent and changed lists every message and change, with its answer from the other side.',
-        point: 'inbox-sent',
       },
     ],
     note: 'A yes counts for exactly what you saw. When it changes, Orchevia asks again.',
@@ -227,6 +263,7 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       {
         want: 'Clear up an uncertain one',
         how: 'When an answer got lost, look there yourself and tell Orchevia whether it arrived. It never sends again by guessing.',
+        point: 'sent-filter',
       },
     ],
     guide: 'execution.md',
@@ -253,12 +290,12 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       {
         want: 'Start at a time',
         how: 'Make a schedule, such as every working day at eight.',
-        point: 'automation-schedule',
+        point: 'automation-new',
       },
       {
         want: 'Start when something new comes',
-        how: 'Make a watcher for a folder, a mailbox, a website or a feed. It starts your workflow for each new thing.',
-        point: 'automation-watcher',
+        how: 'Make an automation for a mailbox, messages, a folder, a website or a feed. It starts your workflow for each new thing.',
+        point: 'automation-new',
       },
       {
         want: 'Look at a folder without a workflow',
@@ -272,6 +309,7 @@ export const PAGE_HELP: Record<View, PageHelp> = {
   settings: {
     title: 'Settings',
     what: 'How Orchevia looks, when it tells you something, and what it may do.',
+    inBrowser: 'Backups and updates are in Orchevia on your computer.',
     ways: [
       {
         want: 'See less, or more',
@@ -281,16 +319,23 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       {
         want: 'Work from your phone',
         how: 'Connect your phone or another browser to see runs and to answer questions while you are away.',
+        point: 'settings-connected',
       },
       {
         want: 'Move to another computer',
         how: 'Make a backup, and restore it there. Keys stay on this computer, so you add them again.',
+        point: 'settings-backup',
+      },
+      {
+        want: 'Decide what leaves this computer',
+        how: 'Choose once for all workflows whether an AI in the cloud may read everything, gets no personal data, or is not asked at all.',
+        point: 'settings-privacy',
       },
     ],
     guide: 'getting-started.md',
   },
   agents: {
-    title: 'AI agents',
+    title: 'Your AIs',
     what: 'The AIs that do your steps. You can use the plan that you have, a key, or a model on this computer.',
     ways: [
       {
@@ -300,11 +345,17 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       },
       {
         want: 'Use a better or a cheaper one for some steps',
-        how: 'Make a second agent with another model, and choose it in the step. Compare AIs shows which one does your work well.',
+        how: 'Choose Add another at your AI, give it another model, and choose it in the step. Under Examples and tests of a workflow, Compare AIs shows which one does your work well.',
       },
       {
         want: 'Decide what an AI may do',
-        how: 'Choose once for all of them, or give one agent its own permission.',
+        how: 'Choose once for all of them, or give one AI its own permission.',
+        point: 'agent-permissions',
+      },
+      {
+        want: 'See whether they work',
+        how: 'The check asks each AI a short question and says what is missing.',
+        point: 'setup-check',
       },
     ],
     guide: 'agents.md',
@@ -312,22 +363,33 @@ export const PAGE_HELP: Record<View, PageHelp> = {
   apps: {
     title: 'Apps',
     what: 'The programs that your workflows work with: your shop, your bookkeeping, your mailbox and more.',
+    inBrowser:
+      'You connect apps, messages and mailboxes in Orchevia on your computer. Your workflows can use them when you start them here.',
     ways: [
       {
         want: 'Connect an app',
         how: 'Choose it, sign in or paste its key, and check the connection. The key stays on this computer.',
+        point: 'settings-business',
+      },
+      {
+        want: 'Answer customers who write to you',
+        how: 'Connect Telegram, Slack, Discord, WhatsApp or Teams under Messages. A message starts a workflow, and the answer goes back into the same conversation.',
+        point: 'settings-messages',
       },
       {
         want: 'Read mails',
         how: 'Add your mailbox. Orchevia reads and prepares answers, and sends none without you.',
+        point: 'settings-mailboxes',
       },
       {
         want: 'Let an AI use an app',
-        how: 'Apps for your AI gives an agent tools, such as a calendar or a search. You choose which agent gets them.',
+        how: 'Apps for your AI gives an AI tools, such as a calendar or a search. You choose which AI gets them.',
+        point: 'apps-yours',
       },
       {
         want: 'Start a workflow from another AI',
         how: 'Switch it on under Let other AIs use your workflows. The same place shows the text that adds Orchevia to Claude Desktop, Codex, Cursor or another app.',
+        point: 'apps-other-ais',
       },
     ],
     guide: 'business-apps.md',
@@ -341,6 +403,7 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       {
         want: 'Add a key',
         how: 'Name the website it belongs to. Orchevia sends it only there. After that, choose it by name in a step, and every run uses it by itself.',
+        point: 'keys-add',
       },
       {
         want: 'Take a key away',
@@ -358,6 +421,7 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       {
         want: 'Show a list',
         how: 'Open the website, sign in yourself, and press one entry of the list. Orchevia finds the others.',
+        point: 'websites-show',
       },
       {
         want: 'Repair one',
@@ -373,10 +437,12 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       {
         want: 'Install what is missing',
         how: 'Each tool shows whether it is there and the command that installs it. You need none of them for texts and mails.',
+        point: 'tools-developer',
       },
       {
         want: 'Keep files somewhere else',
         how: 'Choose another folder for the files of your runs, such as one that is in your backup.',
+        point: 'env-workspace',
       },
     ],
     guide: 'getting-started.md',
@@ -388,10 +454,12 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       {
         want: 'Teach it your rules',
         how: 'Write down how you work, such as the tone of your texts or the names of your products. Steps of that project get it.',
+        point: 'playbook-form-title',
       },
       {
         want: 'Choose who does what',
         how: 'Say which AI writes, checks or searches in this project.',
+        point: 'playbook-global-title',
       },
     ],
     guide: 'memory.md',
@@ -401,12 +469,17 @@ export const PAGE_HELP: Record<View, PageHelp> = {
     what: 'What a workflow remembers from one run to the next, such as the topics that it used already.',
     ways: [
       {
+        want: 'Let a workflow remember',
+        how: 'Make a memory, and choose it when a run starts or in the settings of the workflow.',
+        point: 'memory-new',
+      },
+      {
         want: 'Read or correct it',
-        how: 'Open a workflow and change the text. The next run starts from your words.',
+        how: 'Open a memory and change its summary. The next run starts from your words.',
       },
       {
         want: 'Start fresh',
-        how: 'Clear the memory of one workflow. The workflow and its runs stay.',
+        how: 'Delete the notes of one run, or the whole memory. The workflow and its runs stay.',
       },
     ],
     guide: 'run-memory.md',
@@ -417,15 +490,18 @@ export const PAGE_HELP: Record<View, PageHelp> = {
     ways: [
       {
         want: 'See the time you got back',
-        how: 'Say how long a job takes you by hand. Orchevia counts only results that you accepted.',
+        how: 'Choose Results and say how long a job takes you by hand. Orchevia counts only results that you accepted.',
+        point: 'usage-parts',
       },
       {
         want: 'Know the costs',
-        how: 'Enter the plans that you pay for. Orchevia shares their price among the runs, and says what it cannot know.',
+        how: 'Choose Plans and enter what you pay for. Orchevia shares the price among the runs, and says what it cannot know.',
+        point: 'usage-parts',
       },
       {
         want: 'Set a limit',
-        how: 'Choose a budget for the month. Orchevia tells you when it is nearly used up, and can hold what starts by itself.',
+        how: 'Choose Plans and set a budget for the month. Orchevia tells you when it is nearly used up, and can hold what starts by itself.',
+        point: 'usage-parts',
       },
     ],
     guide: 'workflow-costs.md',

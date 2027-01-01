@@ -239,8 +239,8 @@ after a step with a list.
 approvals are given and nothing real starts. A step that a strict condition reads
 replies PASS. A fixture for the step replaces that.
 
-**Import, export and Generate.** The step keeps the id of the workflow. On another
-computer, or after that workflow is deleted, the step asks you to choose one. Generate
+**Import, export and Build with AI.** The step keeps the id of the workflow. On another
+computer, or after that workflow is deleted, the step asks you to choose one. Build with AI
 and Refine can add the step but leave the choice to you. An export to n8n gets a
 placeholder with a note.
 
@@ -269,6 +269,7 @@ rejected. Condition and approval steps never supply the report themselves.
 
 When a run succeeds but its last working step printed nothing, or only a test log, PASS
 or FAIL, or data such as JSON, the report is a table with the last result of each step.
+Below it stands a short answer to a task that was done once, also when it is data.
 It comes from the recorded results: no AI writes or checks it. Text from an earlier step
 stays below the table, because it cannot confirm what the final step did. **Open full
 report**, **Copy** and **Save as .md…** give the same: the table and the full text. After
@@ -413,7 +414,7 @@ only reject them. An ordinary approval, and feedback for a finished step, work a
 ### Sent and changed
 
 Before a step sends, posts or writes something outside, Orchevia writes a line for it, and closes
-the line with the answer. **Inbox → Sent and changed** lists all of them, and each run shows its
+the line with the answer. **Runs → Sent and changed** lists all of them, and each run shows its
 own. A message that only comes to your own Inbox is nothing outside. It has no line, and an approval
 before it asks again when you go on with a run.
 
@@ -583,7 +584,7 @@ stands beside other answers than its own.
 
 The check only reads. It changes nothing, gives no permission, sends no message, not even a
 test, and asks no AI. So it cannot always tell whether an AI is signed in. It then says so
-and uses the result of the last check in **Settings → AI agents**, if there is one.
+and uses the result of the last check in **Settings → Your AIs**, if there is one.
 Windows does not say beforehand whether a folder can be written to, so there the check only
 names a file that is read-only.
 
@@ -624,6 +625,12 @@ successful navigation marks the item read; errors remain visible and leave it
 unread. Show on the map in Runs opens the same run's saved graph and results as
 a read-only overlay instead. Run graphs are read-only snapshots and refresh
 their outputs while displayed.
+A run that waits for a person shows its question first and keeps the buttons for
+the answer in view. A finished run offers Run again, which opens the start form
+with the same answers, and Change how it works, which opens its workflow.
+What an event brought, such as the text of a mail, still counts as written by
+somebody else when the run starts again. A run that a chat message started works
+with the example conversation then, so nobody gets the answer a second time.
 Use Edit saved workflow to return to the editable definition. Historical runs
 created before snapshots use the saved definition as their existing fallback.
 
@@ -702,8 +709,9 @@ workflow [work alongside you](./work-alongside-me.md).
 You change one sentence in a workflow. Does it still handle last month's difficult mail? Keep that run
 as an example, and Orchevia tells you.
 
-1. Open a run that went well and choose **Keep as an example**. Or open the workflow, choose **More →
-   Examples and tests**, and pick from its past runs. Three to ten different ones are a good start.
+1. Open a run that went well and choose **⋯ → Keep as an example**. Or open the workflow, choose
+   **More → Examples and tests**, and pick from its past runs. Three to ten different ones are a good
+   start.
 2. Change the workflow. A moment after each change, Orchevia tries it on up to ten of your newest
    examples and shows a note at the top when one of them comes out differently. **Test on …
    examples** tries all that are on, up to 50.
@@ -876,8 +884,8 @@ something by itself is not asked again, and neither is an AI that Orchevia canno
 own program or an agent of another system that can act. When the answer still breaks a check, the step stops and nothing after it runs. The run page then offers:
 
 - **Go on with my words**: change the answer, and the next steps get your words. No AI is asked. Your words
-  count, also when they break a check, and **What is certain** then names that check.
-- **Allow it this time**: the next steps get the answer as it is. The check stays, and **What is certain**
+  count, also when they break a check, and **Checks in this run** then names that check.
+- **Allow it this time**: the next steps get the answer as it is. The check stays, and **Checks in this run**
   says that you let it through.
 - **Ask the AI again**.
 
@@ -976,7 +984,7 @@ while it [worked alongside you](./work-alongside-me.md).
 
 **Restore a backup** first checks the file and shows what it holds. After you
 confirm, Orchevia restarts with it. If the restart does not happen within an hour,
-your current data stays. Schedules and watchers start switched off, so that two
+your current data stays. Automations start switched off, so that two
 computers never do the same work. Finish running workflows, save open edits
 and disconnect the web workspace before a restore. A file from a newer Orchevia needs that
 version or a later one.
@@ -1146,14 +1154,22 @@ final answer, an integration's result and a short command output stay in view.
 Errors, refused tools, findings and feedback are never hidden. Runs from before
 v0.2.0 have no digest; their agent steps keep the earlier layout.
 
-### What is certain (v1.2.0)
+<a id="what-is-certain-v120"></a>
 
-Every run that waits or is over has a part **What is certain**: what Orchevia itself saw
-in the run, kept apart from what an AI only says. Its first line says in a few words what
-was checked and what is open, such as "3 checks ran, 1 was skipped. 1 thing is open."
-It counts a check once, with its last result. The list below also has the earlier tries
-and the results of an earlier run, and the first line then says how many. The details
-open below it:
+### Checks in this run
+
+An AI can say that something works. Every run that waits or is over has a part **Checks in
+this run**, with what really ran and how it ended, kept apart from what an AI only says.
+It had the name **What is certain** before.
+
+It is one closed line, **Checks in this run: none**, when no test or check ran, nothing is
+open, and nothing was sent, changed or decided. Open it to see what the AI says and in which
+language it was asked to write. Read such an answer yourself before you use it.
+
+In all other runs the part is open. Its first line says in a few words what ran and what is
+open, such as "3 checks ran, 1 was skipped. 1 thing is open." It counts a check once, with
+its last result. The list below also has the earlier tries and the results of an earlier
+run, and the first line then says how many. The details open below it:
 
 | Part                                               | What is in it                                                                                                                                                                                                                                                                                             |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1182,9 +1198,10 @@ No AI is asked for this. It comes from what Orchevia recorded while the run work
   Steps that only showed something, or used a sample result, count as skipped.
 
 **Changed since** marks a line whose file, folder or commit is not the same any more.
-Orchevia compares when you open the run and when you press **Look for changes**, and the
-last line says when that was. It reads files and Git on the computer. Only **Look for
-changes** also asks GitHub whether a pull request has newer commits. A check is compared
+Orchevia compares when you open the run and when you press **Compare with the files now**,
+and the last line says when that was. It reads files and Git on the computer. Only **Compare
+with the files now** also asks GitHub whether a pull request has newer commits. The button is
+there when the run has a check, a file or another thing that can be different by now. A check is compared
 with the files of its folder in Git: when they changed after it ran, its result is
 about an older version. A mix of files from before and after the check counts as changed
 too, because nobody tested it. Mails, web pages and folders without Git cannot be compared
@@ -1197,7 +1214,7 @@ a check ran on, and on which device somebody decided.
 
 ### A copy to share (v1.2.0)
 
-**Prepare a copy to share** makes a new text of all this for somebody else. Private
+**Share these checks…** makes a new text of all this for somebody else. Private
 details are replaced by neutral words, and the same detail always gets the same word:
 "Person 1", "Mail address 1", "Folder 1". These are names of people, mail addresses,
 phone numbers, folders, names of computers, links, passwords and keys, and accounts.
@@ -1366,13 +1383,24 @@ argument mentions `node.<id>` in any form, and no context or input reference
 names it. Steps whose
 output something reads keep their prompt exactly as written, so a condition that
 parses a verdict or JSON is never disturbed. The instruction also says that an
-exact output format the prompt asks for wins.
+exact output format the prompt asks for wins. A task that is done once is not
+asked: its reply is the answer. It is asked like every other workflow once you
+keep it.
 
-The Report at the top of a finished run shows, for a step that was asked for
-one, the text under the reply's last `## Result` (or `# Result`, `### Result`)
-heading outside code blocks when there is one, with
-**Open full report** for the whole reply; otherwise it shows the reply as
-before. The engine (`result_step_ids`, `FINAL_RESULT_SECTION`) and the browser
+The Report at the top of a finished run shows the whole reply when it is short:
+up to 1,500 characters above its last `## Result` (or `# Result`, `### Result`)
+heading outside code blocks. So a message or an answer that you asked for is
+there without a click. With a longer text above the heading, the Report shows
+only the short result under it, and **Open full report** has the whole reply. A
+reply without the heading is always shown as it is, and so is the reply of a task
+that was done once. Before version 1.5.0 such a task was asked for a short result
+too, so its run in the history follows the same rule as the others. Text that an AI puts in a quote, such as a mail to copy, has a
+line at its side. A quote of one paragraph in a reply without any other formatting
+keeps its `>` signs, because logs have such lines too. Every web address can be
+clicked, also one without a text of its own, and Orchevia shows where it goes
+before it opens. An address with a user name or a password in it stays text, also
+when the password is hidden, as in `https://me:****@example.com`. The engine
+(`result_step_ids`, `FINAL_RESULT_SECTION`) and the browser
 demo share one fixture, `src/test/final-result.json`.
 
 ## Reading run output and findings

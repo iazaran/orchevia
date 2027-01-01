@@ -338,10 +338,7 @@ export function TaskForm({
             <button
               type="button"
               className="btn"
-              onClick={() => {
-                onClose();
-                setView('agents');
-              }}
+              onClick={() => useAppStore.getState().setConnectAiOpen(true)}
             >
               Connect an AI
             </button>
