@@ -50,7 +50,7 @@ Pairing alone never gives a browser control of the workspace.
   those choices. Inputs and options travel encrypted.
 - **Full workspace** opens your real workspace in the browser: all local
   workflows with their earlier versions, run history, logs, file previews,
-  profiles, tools, approvals, schedules and watchers. That includes workflows
+  profiles, tools, approvals, automations. That includes workflows
   outside limited sharing. You choose for each browser what it may do. Enable
   this only on a trusted browser and service. It requires all four online
   permission categories and a build that supports paired controls.

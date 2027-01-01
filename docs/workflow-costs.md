@@ -295,7 +295,7 @@ on Agents, which now focuses on configuring profiles.
 this calendar month (UTC). Providers with a monthly plan or free use in **Your plans**
 do not count, because their steps have no price of their own. Orchevia adds an Inbox
 entry, and sends your alerts, at 80 and at 100 percent, once each month. With
-**Hold schedules and watchers** on, automations with AI steps skip their starts from
+**Hold automations** on, automations with AI steps skip their starts from
 100 percent until the next month or a higher budget. Runs that have started continue,
 and you can still start workflows yourself. Steps without a reported amount are counted
 and shown, so a budget is a guide and not a billing limit. Deleting runs does not

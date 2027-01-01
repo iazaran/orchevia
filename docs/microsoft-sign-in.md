@@ -115,7 +115,7 @@ account:
    the address appears under **Settings → Apps**.
 2. Start again and press **Stop waiting**. Start once more and choose **Cancel** on the page of
    Microsoft. Nothing must be connected.
-3. Make a watcher **A mail arrives** with that mailbox. Send two mails to it and check that each
+3. Make an automation **A mail arrives** with that mailbox. Send two mails to it and check that each
    starts one run and stays unread.
 4. Let a workflow answer one of them with **Prepare a reply draft in Outlook**. The draft must be in
    the same conversation, with the right person and the right letters (try `ä`, an emoji and

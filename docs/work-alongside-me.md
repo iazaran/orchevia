@@ -9,7 +9,7 @@ it no permission either: turning it on is a step of its own.
 
 ## Begin
 
-Open the workflow and choose **More → Work alongside me**. The form of a new watcher offers it too,
+Open the workflow and choose **More → Work alongside me**. The form of a new automation offers it too,
 and so does the last page of [Teach by example](./teach-by-example.md).
 
 1. Say where new things come from: files in a folder, mails in one folder of a mailbox, entries of a
@@ -29,7 +29,7 @@ is used up, it asks no AI any more and says so. The cost is what the AI reports.
 and the comparison says how often. One suggestion that is being prepared at that moment is finished.
 Items that still wait for a suggestion when the time is over get none, and the comparison says so.
 
-A workflow that already starts by itself cannot work alongside you. Pause its schedule or watcher
+A workflow that already starts by itself cannot work alongside you. Pause its automation
 first. When you switch one on later, the comparison ends.
 
 ## What it reads
@@ -96,8 +96,8 @@ You get one line in the Inbox when it is over. You can also choose one line a da
 - **Delete all of it** deletes the suggestions, the texts that were read, what was seen of your own
   work, and the comparison itself. Examples that you kept stay.
 - **Turn it on** first says what the comparison showed, such as "In 3 of 20 cases it would have done
-  something else". Then the normal form of a watcher opens, with its own questions. For a folder or
-  a site it asks whether the items of the week are done. The watcher is off until you answer. If you
+  something else". Then the normal form of an automation opens, with its own questions. For a folder or
+  a site it asks whether the items of the week are done. The automation is off until you answer. If you
   say nothing else, they are done, and it works with what comes from now on.
 
 ## When something changes

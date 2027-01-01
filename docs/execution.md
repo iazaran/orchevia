@@ -981,7 +981,7 @@ while it [worked alongside you](./work-alongside-me.md).
 
 **Restore a backup** first checks the file and shows what it holds. After you
 confirm, Orchevia restarts with it. If the restart does not happen within an hour,
-your current data stays. Schedules and watchers start switched off, so that two
+your current data stays. Automations start switched off, so that two
 computers never do the same work. Finish running workflows, save open edits
 and disconnect the web workspace before a restore. A file from a newer Orchevia needs that
 version or a later one.

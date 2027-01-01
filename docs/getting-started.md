@@ -480,7 +480,7 @@ colleague. Your AI builds the steps, and you check them before anything runs.
 enough, in English, French, Dutch, German or Spanish. You can also choose it in the list. The AI
 hears how the work starts, and builds steps that need nobody there. It makes no schedule itself:
 after **Use this draft**, Orchevia offers **Set up the start** above the steps. That opens the
-filled-in schedule or watcher. You check it and save it, and nothing starts by itself before that.
+filled-in automation. You check it and save it, and nothing starts by itself before that.
 Orchevia reads the start from your words without an AI, so look at the choice before you build.
 
 Pick **Who drafts it** (one of your profiles or an installed AI CLI; that AI is the one that
@@ -663,8 +663,8 @@ has Build with AI, Undo, Rehearse, New workflow and Refine.
   [n8n import and export](./integrations.md#n8n-import-and-export).
 - Add **Automations** only after a manual run works. Schedules run locally while
   Orchevia stays open; opt into background mode to keep them active with the
-  window hidden. A watcher can start a workflow for GitHub activity or for new
-  files in a folder. Review watchers' repository scope and trust permissions.
+  window hidden. An automation can also start a workflow for GitHub activity or for new
+  files in a folder. Review the repository scope of such an automation and trust permissions.
 
 ## Troubleshooting
 

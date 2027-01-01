@@ -39,7 +39,7 @@ Without an example the file still works, and Orchevia says plainly that it prove
 - which AI you use and what you allow it to do. The file names only the role, such as Reviewer
 - examples that you did not call made up
 - earlier runs, their numbers and files, and the [memory](./run-memory.md)
-- approvals that go on by themselves, schedules and watchers
+- approvals that go on by themselves, automations
 - the name of your home folder
 
 Rules look for private details, and rules miss things: a nickname, the name of a customer in a

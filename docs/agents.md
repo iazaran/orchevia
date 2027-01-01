@@ -562,7 +562,7 @@ decides them once:
   `--no-chrome`, and a profile following an app that leaves the browser off gets
   no flag, so your Claude Code settings decide. `--chrome` or `--no-chrome` among a
   profile's extra arguments wins. Turning the browser on asks first and names the
-  enabled schedules and watchers that will use it unattended (their trust was given
+  enabled automations that will use it unattended (their trust was given
   before, so they do not ask again), and a workflow whose steps use the browser
   lists **Use your browser and its signed-in sites** among its automation risks.
 - **What steps may use without asking.** Under full access, everything. Otherwise a
