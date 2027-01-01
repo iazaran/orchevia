@@ -306,7 +306,6 @@ function causeOf(
   const gone =
     why === 'noModel' &&
     profile?.model !== undefined &&
-    row !== undefined &&
     failureText(row).toLowerCase().includes(modelName(profile).toLowerCase())
       ? modelEnd(profile, Date.parse(row.finishedAt ?? row.startedAt))
       : null;

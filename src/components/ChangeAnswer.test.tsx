@@ -203,14 +203,14 @@ it('keeps newer words that were typed while the first ones were on their way', a
   await userEvent.type(field(), 'Shorter');
   const start = backend.doOnce.bind(backend);
   let go = (): void => {};
-  vi.spyOn(backend, 'doOnce').mockImplementation(async (wanted) => {
+  const started = vi.spyOn(backend, 'doOnce').mockImplementation(async (wanted) => {
     await new Promise<void>((resolve) => {
       go = resolve;
     });
     return start(wanted);
   });
   await userEvent.click(button());
-  await waitFor(() => expect(backend.doOnce).toHaveBeenCalled());
+  await waitFor(() => expect(started).toHaveBeenCalled());
   unmount();
   show();
   await userEvent.clear(field());
