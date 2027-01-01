@@ -239,8 +239,8 @@ after a step with a list.
 approvals are given and nothing real starts. A step that a strict condition reads
 replies PASS. A fixture for the step replaces that.
 
-**Import, export and Generate.** The step keeps the id of the workflow. On another
-computer, or after that workflow is deleted, the step asks you to choose one. Generate
+**Import, export and Build with AI.** The step keeps the id of the workflow. On another
+computer, or after that workflow is deleted, the step asks you to choose one. Build with AI
 and Refine can add the step but leave the choice to you. An export to n8n gets a
 placeholder with a note.
 

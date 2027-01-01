@@ -175,7 +175,7 @@
 - `workflow.rs`: `agent_role` refs + `resolve_agent_roles` (schema v5);
   engine rejects unresolved roles at start.
 - Tauri: ~19 commands (generation flow, templates, memory, role map).
-  The frontend exposes **Generate** and **Refine** in Workflows. The template
+  The frontend exposes **Build with AI** and **Refine** in Workflows. The template
   gallery lists starters. Settings separates project Playbooks from run Memory.
 
 ## Readable runs and feedback (v0.2.0)

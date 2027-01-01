@@ -14,7 +14,7 @@ export interface WhatsNewItem {
   action?:
     | { label: string; view: Exclude<View, 'home'> }
     | { label: string; shortcuts: true }
-    | { label: string; here: 'example' | 'task' };
+    | { label: string; here: 'example' | 'task' | 'build' };
 }
 
 /**
@@ -26,6 +26,13 @@ export interface WhatsNewItem {
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
   version: '1.5',
   items: [
+    {
+      id: 'build-with-ai',
+      icon: 'wand',
+      title: 'Describe your work, and AI builds the workflow',
+      text: 'Build with AI now has its own color, ideas and ready sentences. Say “every Monday at 9” or “when an invoice arrives”, and Orchevia prepares the start too.',
+      action: { label: 'Build with AI', here: 'build' },
+    },
     {
       id: 'change-an-answer',
       icon: 'sparkle',

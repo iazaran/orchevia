@@ -62,6 +62,18 @@ describe('WhatsNew', () => {
     });
   });
 
+  it('opens the window that builds a workflow', async () => {
+    const backend = __setMockBackendForTests();
+    await backend.setSetting(WHATS_NEW_SETTING, '0.6.0');
+    useAppStore.setState({ view: 'home', pendingIntent: null });
+    render(<WhatsNew />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Build with AI' }));
+    expect(useAppStore.getState()).toMatchObject({
+      view: 'workflows',
+      pendingIntent: { kind: 'generate', goal: '' },
+    });
+  });
+
   it('opens the example and the field that it talks about', async () => {
     // Not every version has an item about the example.
     const items = WHATS_NEW.items;

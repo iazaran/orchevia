@@ -4,7 +4,7 @@
 
 # Orchevia
 
-**Describe a task. Review the steps. Run it again whenever you need it.**
+**Describe your work. AI builds the steps. You check them and decide when they run.**
 
 [**Download Orchevia**](#download) · [Try it in your browser](https://orchevia.dev/demo) ·
 [Open Orchevia Web](https://orchevia.dev/app) · [Getting started](./docs/getting-started.md)
@@ -17,8 +17,9 @@
 </div>
 
 Orchevia is a free, open-source **AI workflow builder** for your computer.
-Turn meeting notes into follow-up emails, track changes on a website or review
-pull requests. Connect the AI agents and apps you already use, and choose
+Say in your own words what you do again and again, and **Build with AI** turns it into
+steps that you can check, change and run. You do not need to write code. Turn meeting notes
+into follow-up emails, sort your mails each morning or review pull requests. Connect the AI agents and apps you already use, and choose
 where the workflow should stop for your approval.
 
 **Start without an Orchevia account.** Orchevia runs workflows locally and
@@ -48,9 +49,9 @@ Open Orchevia and pick a starting point.
 - **Get one result.** After [connecting an AI](#connect-your-tools), paste
   meeting notes on Home and ask for a follow-up email. Choose **Do it now**.
   Is the answer almost right? Write below it what should be different.
-- **Make it repeatable.** On Home, ask for a draft email, a check against your
-  notes and a pause for approval. Choose **Draft a workflow** to
-  [review the steps](#generate-a-workflow-from-a-goal) before you run them.
+- **Let it come back.** Choose **Build with AI** and describe your work, such as
+  "Every morning, sort the new mails and draft the simple answers. Ask me before anything is sent."
+  [Check the steps](#build-with-ai) before you run them.
 
 <details>
 <summary><strong>Try the invoice example without an account or AI</strong></summary>
@@ -79,7 +80,7 @@ a due date. You can inspect the results before connecting any of your own data.
 - **Advanced** starts with the map, shows all step types and expands the technical options.
 
 Switch between Simple and Advanced in the sidebar or under **More** on a phone.
-Both keep **Generate**, **Dry run**, run IDs, budget estimates, reports and every
+Both keep **Build with AI**, **Dry run**, run IDs, budget estimates, reports and every
 Settings tab. Orchevia keeps your draft, permissions and any explicit choice of
 Steps or Map. [Compare the views](./docs/getting-started.md#simple-and-advanced).
 
@@ -95,9 +96,11 @@ model locally. Orchevia supports English, French, Dutch, German and Spanish.
 
 ## What's new
 
-**Version 1.5** lets you correct an answer. Below a task from Home, write what
-[should be different](./docs/getting-started.md#do-a-task-once-then-let-it-repeat), such as
-"shorter" or "in French", and the same AI does it again. The first answer stays.
+**Version 1.5** makes it easy to build your own workflow. Describe your work in your own words,
+and [Build with AI](#build-with-ai) makes the steps, helps with the words and prepares the start.
+
+- [Is an answer almost right?](./docs/getting-started.md#do-a-task-once-then-let-it-repeat) Write
+  below it what should be different, such as "shorter" or "in French". The first answer stays.
 
 - [Read the whole answer](./docs/execution.md#short-results-v060) to a task from Home in **Runs**, without another click.
 - A mail to copy looks like a quote, bold file names show no stars, and web addresses can be clicked.
@@ -217,7 +220,7 @@ the apps that your AI may use. Each one says how you sign in.
 
 **Start from a template.** Search 70 templates for code, content, research, media
 and data, or for mail, news and invoices that start by themselves. Many bring made-up examples, so
-you can test them first. If nothing matches, **Draft from this search** starts from your words.
+you can test them first. If nothing fits, **Build with AI** starts from your words.
 
 <img src="./docs/images/templates.webp" alt="Templates with shortcuts to A Draft Reply for Every Mail and Morning News Brief, filters, and cards that say what each one asks for." />
 
@@ -245,29 +248,39 @@ include the history of one workflow or recent PRs from a GitHub repository.
 
 The screenshots show the browser build with fictional projects and run data.
 
-## Generate a workflow from a goal
+## Build with AI
 
 <img align="right" width="380" src="./docs/images/generate-dialog.webp" alt="A draft of a workflow with one AI that writes an email in French, another one that checks dates and promises, and an approval." />
 
-Type a goal on Home and choose **Draft a workflow**, or open **Workflows → Generate**.
-Choose **Who drafts it**. If you select a project folder, Orchevia asks the AI
-to inspect it without making changes. The AI still runs with its profile's permissions.
+This is the heart of Orchevia, and it is made for everybody. When no template fits, describe
+your work like you would explain it to a colleague. The AI that you already use builds the steps.
+You find the button in amber and pink on **Home**, **Workflows** and **Templates**.
 
-You can ask for the email workflow shown here or describe a task in your own words.
+> Every morning, sort the new mails by what they need and draft the simple answers.
+> Ask me before anything is sent.
+
+- **You do not know what to write?** Ideas for your kind of work and ready sentences help.
+- **It starts when you want.** Orchevia reads “every Monday at 9” or “when an invoice arrives”
+  from your words. After the draft, you check the filled-in start and save it.
+- **Nothing runs unseen.** You see each step, what it can touch and where it asks you.
+
+It is as useful for work with code:
 
 > Find the open pull requests that need my review. If there are none, stop.
 > Use GitHub to get the changes and checks. Ask my AI to review the code.
 > Show me the findings and wait for my approval before posting anything.
 
-The generator looks for matching actions in your connected apps, MCP tools
+Orchevia looks for matching actions in your connected apps, MCP tools
 and local commands. For example, GitHub can list changed files and report
 build results, leaving the code review to your AI. The preview shows which
 steps use AI each time you run the workflow.
 
-1. Check the proposed tools, inputs and commands.
-2. Review what happens when a step fails and where approval is required.
+1. Choose **Who drafts it**. If you select a project folder, Orchevia asks the AI
+   to inspect it without making changes. The AI still runs with its profile's permissions.
+2. Check the proposed tools, inputs and commands.
+3. Review what happens when a step fails and where approval is required.
    If the draft has a blocking problem, choose **Ask the AI to fix it**.
-3. Choose **Use this draft** to edit it. If the draft needs new AI profiles,
+4. Choose **Use this draft** to edit it. If the draft needs new AI profiles,
    the button offers to add them first. Accepting a draft does not run it.
 
 In **Dry run**, you supply sample results and the steps do no real work.

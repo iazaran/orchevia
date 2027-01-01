@@ -94,7 +94,7 @@ the helper changes and choose **Edit request**. Cancel and open a new goal.
 Confirm that prior inputs, folder and branch are absent.
 
 **Template handoff.** Search for a fictional task with no matches. Choose
-**Draft from this search** and check that the goal is editable and generation
+**Build with AI** and check that the goal is editable and generation
 has not started. At 960 × 660, open a template, reach all setup controls with
 the keyboard and check that the action buttons stay visible. Hide the minimap,
 reopen the workflow and show the minimap again.
@@ -124,6 +124,12 @@ Test a saved override, reset, a changed required choice and a watcher PR value.
 a manual and an hourly report, one change, an unchanged run, revoked access,
 and sleep then resume with both missed-run policies. With a test CLI, choose
 one summary per day and confirm another change only produces a local report.
+
+**Build with AI.** In Simple and Advanced, choose it on Home with an empty text. **Help me describe
+it** is open. Take an idea, add and remove a sentence, and check that **When does it start?** follows
+the words until you choose one yourself. Write “every Tuesday at 7:30” and the same in another
+language. Use the draft, choose **Set up the start** and check the filled-in schedule. Nothing may
+start before it is saved. Without an installed AI, the footer leads to the choice of an AI.
 
 **Local generation.** Generate a workflow from a one-line goal with each CLI and the
 repository selected. At 960 × 600, confirm **Proposed steps** starts expanded and
@@ -249,8 +255,8 @@ that the error, **Save AI** and **Cancel** stay in view. Press Escape: the
 app asks before it drops the change. Choose **Leave** and check that focus and
 scroll position return to the original profile.
 
-Open **Generate**, expand **More options**, show the inputs and scroll.
-The title, close button and **Generate** should stay in view. Repeat with a
+Open **Build with AI**, expand **More options**, show the inputs and scroll.
+The title, close button and **Build it** should stay in view. Repeat with a
 schedule, an MCP setup, a template and **Start run**. In a Codex profile,
 choose `gpt-6.3-astra`, save, reopen and check the model. Repeat with a custom
 model name.

@@ -165,8 +165,8 @@ You do not need a workflow to begin:
    ones from before.
 
 A task that you do not keep stays out of your workflows. It is only in **Runs**, until you delete it
-there. A task with several steps, or one that needs your yes in between, is better as a workflow:
-choose **Draft a workflow** instead.
+there. Work that comes back, with several steps or with your yes in between, is better as a workflow:
+choose **Build with AI** instead.
 
 **Time given back** on Home shows what your workflows saved you. Select it and say how long you would
 need by hand for one run. Orchevia multiplies that by the runs that worked in the last 30 days.
@@ -245,16 +245,16 @@ Use notes you can share with your AI provider.
 
 ## Draft and refine a workflow
 
-1. On **Home**, describe the result you want and choose **Draft a workflow**. When you
-   already have a workflow or a template for this goal, it shows under **Already there**.
+1. On **Home**, **Workflows** or **Templates**, choose **Build with AI**. It is the button in
+   amber and pink. Describe your work in your own words, or open **Help me describe it** for
+   ideas and ready sentences. When you already have a workflow or a template for this goal, it shows under **Already there**.
    Actions of [business apps](./business-apps.md#find-an-action) that fit show under
    **Ready without AI**.
-   You can also choose **Draft from this search** when a template search
-   has no matches. Review the goal and add any project folder or inputs this
+   After a template search, the button takes the words that you searched for. Review the goal and add any project folder or inputs this
    task needs. Pick your AI under **Who drafts it** and generate the draft.
 2. Expand **Proposed steps**. Change a helper or choose an app that offers
    the requested tool. **Reset choice** restores the original suggestion.
-   Inspect prompts in **Exact draft (JSON)**. Choose **Accept & edit** to open
+   Inspect prompts in **Exact draft (JSON)**. Choose **Use this draft** to open
    the workflow. Finish any missing app setup before running.
 3. Select the workflow and choose **Refine** to describe a change, such as
    adding an approval after the review. Choose **Preview changes** to open the review view.
@@ -462,10 +462,32 @@ Cancellation stops the active child; it does not undo file edits or external wri
 
 ## Draft a workflow from a goal
 
-Choose **Generate** (or **Draft a workflow** on Home), pick **Who drafts it** (one
-of your profiles or an installed AI CLI; that AI is the one that drafts), and
-provide the repository and inputs when the work needs one. A concrete goal works
-better than a general request:
+You do not need a template, and you do not need to write code. Choose **Build with AI** on
+**Home**, **Workflows** or **Templates**, and describe your work like you would explain it to a
+colleague. Your AI builds the steps, and you check them before anything runs.
+
+**Help me describe it** opens by itself while the text is empty:
+
+- **Ideas for your work** are whole descriptions. They fit the kind of work that you chose in the
+  setup. Take one and change the words.
+- Under **It works with**, **I get** and **To be on the safe side**, one click adds a plain
+  sentence to your text, such as “Ask me before anything is sent.” A second click takes it out.
+
+**When does it start?** follows your words. “Every Monday at 9” or “when an invoice arrives” is
+enough, in English, French, Dutch, German or Spanish. You can also choose it in the list. The AI
+hears how the work starts, and builds steps that need nobody there. It makes no schedule itself:
+after **Use this draft**, Orchevia offers **Set up the start** above the steps. That opens the
+filled-in schedule or watcher. You check it and save it, and nothing starts by itself before that.
+Orchevia reads the start from your words without an AI, so look at the choice before you build.
+
+Pick **Who drafts it** (one of your profiles or an installed AI CLI; that AI is the one that
+drafts), and provide the repository and inputs when the work needs one. A concrete goal works
+better than a general request. For work with a mailbox:
+
+> Every morning, sort the new mails by what they need and draft the simple answers.
+> Ask me before anything is sent.
+
+For work with code:
 
 > Plan a change for {{input.task}} with my planning profile. Pause for approval,
 > implement it, run this repository's test command, and request one independent
@@ -499,7 +521,7 @@ also names the steps that send or fetch something without an AI.
 
 Follow context preparation, connected app checks, the CLI wait and draft
 validation in the footer. A quiet CLI may still be working. **Cancel generation**
-stops the request and keeps your text, inputs and folder. Generate again to retry.
+stops the request and keeps your text, inputs and folder. Choose **Build it** again to retry.
 When a new try fails, the draft from before stays. What you wrote is still there when
 you come back from Settings. Closing the window with a finished draft in it asks first.
 Expand **Generation timing** to compare stages and attempts. Times measure
@@ -566,21 +588,21 @@ under **More** changes how you work through a task. Both views keep the same
 Settings tabs, reports, Run ID and actions for starting and checking work.
 Your workflows and access stay the same.
 
-In Simple, **Do it now** asks your AI for one result. **Draft a workflow** lets
-you check and reuse a plan. Choose **More examples** to see other starting points.
+In Simple, **Do it now** asks your AI for one result. **Build with AI** makes
+a workflow that you check and use again. Choose **More examples** to see other starting points.
 If you already picked files, an example adds only instructions. If you add files
 to an untouched example, Orchevia asks before replacing the made-up details.
 Switching views keeps the text in the box.
 
-| Place          | Simple                                                                     | Advanced                                            |
-| -------------- | -------------------------------------------------------------------------- | --------------------------------------------------- |
-| Home           | Guided choices and editable everyday examples                              | Compact actions and keyboard hints                  |
-| Workflows      | Opens as **Steps** with **Generate** beside the **+ New** menu             | Opens as **Map** with **Generate** beside **+ New** |
-| Workflow menu  | **Show all** reveals technical tools such as JSON                          | All tools                                           |
-| A step         | **More settings** names any options already in use                         | Opens the options                                   |
-| Adding a step  | Search or choose **Show the steps for developers**                         | All steps                                           |
-| Starting a run | Memory and limits together, with Live, Rehearse when available and Dry run | Separate memory and limits                          |
-| A schedule     | Day and time, or a cron expression already in use                          | Also offers a new cron expression                   |
+| Place          | Simple                                                                     | Advanced                                                 |
+| -------------- | -------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Home           | Guided choices and editable everyday examples                              | Compact actions and keyboard hints                       |
+| Workflows      | Opens as **Steps** with **Build with AI** beside the **+ New** menu        | Opens as **Map** with **Build with AI** beside **+ New** |
+| Workflow menu  | **Show all** reveals technical tools such as JSON                          | All tools                                                |
+| A step         | **More settings** names any options already in use                         | Opens the options                                        |
+| Adding a step  | Search or choose **Show the steps for developers**                         | All steps                                                |
+| Starting a run | Memory and limits together, with Live, Rehearse when available and Dry run | Separate memory and limits                               |
+| A schedule     | Day and time, or a cron expression already in use                          | Also offers a new cron expression                        |
 
 A new desktop and a newly paired browser start in **Simple**. Each remembers
 its own choice. An existing desktop with your work and no saved preference keeps
@@ -608,8 +630,8 @@ workflow name to switch workflows. **Steps** opens first, and a tap on a step
 opens its **Details**. On the **Map**, swipe to pan, tap **Move** to drag a step
 and **Done** when it is right. **Fit View** shows the whole workflow, and
 **Focus step** returns to the selected step. **Tools** holds Duplicate and
-Arrange. Tap the sparkle beside **Run** to generate a workflow. The menu also
-has Generate, Undo, Rehearse, New workflow and Refine.
+Arrange. Tap the sparkle beside **Run** to build a workflow with AI. The menu also
+has Build with AI, Undo, Rehearse, New workflow and Refine.
 
 ## Reuse the parts that work
 
@@ -623,7 +645,7 @@ has Generate, Undo, Rehearse, New workflow and Refine.
 - In **Settings → Playbooks**, pick a repository and choose **Detect commands**: Orchevia
   reads package.json, Cargo.toml, Makefile, go.mod, pyproject.toml and similar
   files to suggest test, lint and build commands. Review them, add conventions and
-  reviewers, and **Save playbook**. Generate and Refine then use your real
+  reviewers, and **Save playbook**. Build with AI and Refine then use your real
   commands. Suggestions require acceptance. Promote a command from a successful
   run explicitly; full logs are not copied into the playbook.
 - **Workflows → More → Share with examples** makes one file for somebody else, with made-up
