@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RunMemoryView } from './RunMemoryView';
-import { RememberRunButton, RunMemoryChip } from './RememberRun';
+import { RunMemoryChip } from './RememberRun';
+import { RunMore } from './RunActions';
 import { ConfirmHost } from './ConfirmDialog';
 import { StartRunDialog } from './RunControls';
 import { __setMockBackendForTests, type Backend } from '../lib/backend';
@@ -230,8 +231,9 @@ describe('Add to memory', () => {
     const run = await finishedRun(backend);
     const onMessage = vi.fn();
     const user = userEvent.setup();
-    render(<RememberRunButton run={run} onMessage={onMessage} />);
-    await user.click(screen.getByRole('button', { name: 'Add to memory' }));
+    render(<RunMore run={run} onMessage={onMessage} />);
+    await user.click(screen.getByRole('button', { name: 'More for this run' }));
+    await user.click(screen.getByRole('menuitem', { name: /^Add to memory/ }));
     await user.type(screen.getByLabelText('Memory'), 'Epic 7');
     await user.click(
       within(screen.getByRole('dialog')).getByRole('button', { name: 'Add to memory' }),
@@ -241,7 +243,8 @@ describe('Add to memory', () => {
         "Added this run to 'Epic 7'. Runs that continue it will know what it did.",
       ),
     );
-    await user.click(screen.getByRole('button', { name: 'Add to memory' }));
+    await user.click(screen.getByRole('button', { name: 'More for this run' }));
+    await user.click(screen.getByRole('menuitem', { name: /^Add to memory/ }));
     await user.clear(screen.getByLabelText('Memory'));
     await user.type(screen.getByLabelText('Memory'), 'epic 7{Enter}');
     await waitFor(() =>
@@ -258,10 +261,10 @@ describe('Add to memory', () => {
       startedAt: '2026-11-01T10:00:00Z',
       execution: { options: {}, memory: { id: 'mem-9', name: 'Epic 9', text: '' } },
     } as StoredRun;
-    const { rerender } = render(<RememberRunButton run={running} onMessage={() => {}} />);
-    expect(screen.queryByRole('button', { name: 'Add to memory' })).toBeNull();
+    const { rerender } = render(<RunMore run={running} onMessage={() => {}} />);
+    expect(screen.queryByRole('button', { name: 'More for this run' })).toBeNull();
     rerender(
-      <RememberRunButton
+      <RunMore
         run={{
           ...running,
           status: 'succeeded',
@@ -270,7 +273,7 @@ describe('Add to memory', () => {
         onMessage={() => {}}
       />,
     );
-    expect(screen.queryByRole('button', { name: 'Add to memory' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More for this run' })).toBeNull();
     useAppStore.setState({ view: 'runs', pendingMemoryId: null });
     rerender(<RunMemoryChip run={running} />);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Memory: Epic 9' }));

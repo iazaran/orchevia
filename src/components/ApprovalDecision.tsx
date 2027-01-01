@@ -16,6 +16,7 @@ import type { StoredNodeResult, StoredRun } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { AfterYes, ApprovalOffer } from './ApprovalOffer';
 import { ExactActions } from './ExactActions';
+import { Fold } from './Fold';
 import { Notice } from './Notice';
 
 /**
@@ -25,6 +26,7 @@ import { Notice } from './Notice';
 export function ApprovalDecision({
   run,
   row,
+  question,
   busy,
   decide,
   onChecked,
@@ -32,6 +34,8 @@ export function ApprovalDecision({
   run: StoredRun;
   /** The row that waits. */
   row: StoredNodeResult;
+  /** The name of the step, where nothing else on the page says it. */
+  question?: string;
   /** A decision about this run is on its way. */
   busy: boolean;
   /** Does the work, shows what went wrong, and loads the run again. */
@@ -174,6 +178,11 @@ export function ApprovalDecision({
     exact.actions.every((action) => action.done === true);
   return (
     <div className="approval-decision">
+      {question !== undefined && (
+        <h3 className="approval-title" dir="auto">
+          {question}
+        </h3>
+      )}
       {/* The question belongs next to its answer, not only in the step below. */}
       {row.error !== undefined && row.error !== '' && (
         <p className="approval-question" dir="auto">
@@ -264,20 +273,23 @@ export function ApprovalDecision({
       )}
       {mayRun() ? (
         <>
-          <div className="field approval-note">
-            <label className="field-label" htmlFor={`${id}-note`}>
-              Note (optional, kept with your answer)
-            </label>
-            <textarea
-              id={`${id}-note`}
-              className="textarea"
-              rows={2}
-              dir="auto"
-              placeholder="Looks good, but change the title first."
-              value={note}
-              onChange={(event) => keep({ note: event.target.value })}
-            />
-          </div>
+          <Fold open={note !== ''} className="approval-note">
+            <summary>Add a note</summary>
+            <div className="field">
+              <label className="field-label" htmlFor={`${id}-note`}>
+                Note (optional, kept with your answer)
+              </label>
+              <textarea
+                id={`${id}-note`}
+                className="textarea"
+                rows={2}
+                dir="auto"
+                placeholder="Looks good, but change the title first."
+                value={note}
+                onChange={(event) => keep({ note: event.target.value })}
+              />
+            </div>
+          </Fold>
           {facts !== null && facts.open > 0 && !blocked && (
             <p className="exact-problem" role="status">
               {facts.open === 1

@@ -25,6 +25,7 @@ import {
   type UsagePause,
 } from '../lib/run-controls';
 import { opinionPart, opinionsIn, shortRound } from '../lib/second-opinion';
+import { PHONE, useMedia } from '../lib/use-media';
 import { changedSince, rehearsed } from '../lib/rehearsal';
 import { RehearsalSummary, RehearsedStep } from './Rehearsal';
 import './Rehearsal.css';
@@ -98,9 +99,10 @@ import { CopyButton } from './CopyButton';
 import { confirmDialog } from './ConfirmDialog';
 import { CloseButton } from './CloseButton';
 import { Icon } from './Icon';
+import { MenuButton } from './Menu';
 import { Notice, useNoticeMessage } from './Notice';
-import { KeepExampleButton } from './Examples';
-import { RememberRunButton, RunMemoryChip } from './RememberRun';
+import { RunMemoryChip } from './RememberRun';
+import { RunAgain, RunMore } from './RunActions';
 import { ShareReportDialog } from './SharedReports';
 import { SentToAi } from './AiTexts';
 import { PermissionDenials } from './PermissionDenials';
@@ -1453,6 +1455,42 @@ export function RunsView(): React.JSX.Element {
     });
   };
 
+  const phone = useMedia(PHONE);
+  const refreshAllRuns = (): void => {
+    search.refresh();
+    void refreshRunData();
+  };
+
+  // Where a run stands. While it waits for the person, the question comes first.
+  const needsAnswer = activeRun?.status === 'paused' || waitingQuestions.length > 0;
+  const about = activeRun !== null && detailsReady && (
+    <>
+      <RunFacts
+        run={activeRun}
+        results={results}
+        workflow={runWorkflow}
+        countingWorkflow={countingWorkflow}
+        now={now}
+      />
+      {!updatingFinalSteps && countingWorkflow !== null && (
+        <RunProgressLine run={activeRun} workflow={countingWorkflow} results={results} />
+      )}
+      <FeedbackSummary
+        items={feedback}
+        workflow={runWorkflow}
+        state={activeRun.execution?.feedback}
+        live={activeRun.status === 'running' || activeRun.status === 'paused'}
+      />
+      <RunWorktree
+        run={activeRun}
+        onMessage={setMessage}
+        onChanged={() => {
+          void refreshRuns();
+        }}
+      />
+    </>
+  );
+
   return (
     <>
       {recoveryId !== null && (
@@ -1520,32 +1558,60 @@ export function RunsView(): React.JSX.Element {
           Everything your workflows did, and what is running now.
         </span>
         <div className="topbar-actions">
-          {mayEdit() && (
-            <button
-              className="btn btn-ghost danger-hover"
-              disabled={offline || runs.length === 0}
-              title="Delete every finished run. Runs that are running or waiting stay."
-              onClick={() => void clearFinished()}
-            >
-              Clear finished
-            </button>
+          {phone ? (
+            <MenuButton
+              label="More for all runs"
+              items={[
+                {
+                  id: 'refresh',
+                  label: 'Refresh',
+                  icon: 'redo',
+                  onSelect: refreshAllRuns,
+                },
+                {
+                  id: 'usage',
+                  label: 'Usage & costs',
+                  icon: 'usage',
+                  onSelect: () => setView('usage'),
+                },
+                ...(mayEdit()
+                  ? [
+                      {
+                        id: 'clear',
+                        label: 'Clear finished',
+                        icon: 'trash' as const,
+                        danger: true,
+                        disabled: offline || runs.length === 0,
+                        onSelect: () => void clearFinished(),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          ) : (
+            <>
+              {mayEdit() && (
+                <button
+                  className="btn btn-ghost danger-hover"
+                  disabled={offline || runs.length === 0}
+                  title="Delete every finished run. Runs that are running or waiting stay."
+                  onClick={() => void clearFinished()}
+                >
+                  Clear finished
+                </button>
+              )}
+              <button
+                className="btn btn-ghost"
+                title="What your AI used and what it cost"
+                onClick={() => setView('usage')}
+              >
+                Usage & costs <span aria-hidden="true">→</span>
+              </button>
+              <button className="btn" onClick={refreshAllRuns}>
+                Refresh
+              </button>
+            </>
           )}
-          <button
-            className="btn btn-ghost"
-            title="What your AI used and what it cost"
-            onClick={() => setView('usage')}
-          >
-            Usage & costs <span aria-hidden="true">→</span>
-          </button>
-          <button
-            className="btn"
-            onClick={() => {
-              search.refresh();
-              void refreshRunData();
-            }}
-          >
-            Refresh
-          </button>
         </div>
       </div>
       <div className={`view runs-view${activeRun === null ? '' : ' one-run'}`}>
@@ -1594,6 +1660,26 @@ export function RunsView(): React.JSX.Element {
           <div className="empty-state">
             <h2>No runs yet</h2>
             <p>Do a task on Home or run a workflow, and you see here what happened.</p>
+            {mayRun() && (
+              <div className="template-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setView('home')}
+                >
+                  Do a task on Home
+                </button>
+                {workflows.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setView('workflows')}
+                  >
+                    Open Workflows
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
         {runs.length > 0 && <RunFilters search={search} workflows={workflows} />}
@@ -1784,38 +1870,12 @@ export function RunsView(): React.JSX.Element {
                     <PracticePill run={activeRun} />
                     <RunMemoryChip run={activeRun} />
                   </div>
-                  <RunFacts
-                    run={activeRun}
-                    results={results}
-                    workflow={runWorkflow}
-                    countingWorkflow={countingWorkflow}
-                    now={now}
-                  />
+                  {!needsAnswer && about}
                   {updatingFinalSteps && (
                     <p className="field-hint" role="status">
                       Updating final steps…
                     </p>
                   )}
-                  {!updatingFinalSteps && countingWorkflow !== null && (
-                    <RunProgressLine
-                      run={activeRun}
-                      workflow={countingWorkflow}
-                      results={results}
-                    />
-                  )}
-                  <FeedbackSummary
-                    items={feedback}
-                    workflow={runWorkflow}
-                    state={activeRun.execution?.feedback}
-                    live={activeRun.status === 'running' || activeRun.status === 'paused'}
-                  />
-                  <RunWorktree
-                    run={activeRun}
-                    onMessage={setMessage}
-                    onChanged={() => {
-                      void refreshRuns();
-                    }}
-                  />
                   {activeRun.execution?.nested && (
                     <StartedBy
                       key={activeRun.id}
@@ -1899,6 +1959,10 @@ export function RunsView(): React.JSX.Element {
                       key={`${activeRun.id}-${String(pendingApproval.id)}`}
                       run={activeRun}
                       row={pendingApproval}
+                      question={stepName(
+                        pendingApproval.nodeId,
+                        nodesById.get(pendingApproval.nodeId),
+                      )}
                       busy={pendingRuns.includes(`decision:${activeRun.id}`)}
                       decide={(work) => void actOnRun(activeRun.id, 'decision', work)}
                       onChecked={() => void refreshRunData()}
@@ -1970,6 +2034,7 @@ export function RunsView(): React.JSX.Element {
                         Answer questions
                       </button>
                     )}
+                    <RunAgain key={`again-${activeRun.id}`} run={activeRun} />
                     {!isOnce(activeRun) && (
                       <button
                         className="btn btn-ghost"
@@ -1981,22 +2046,6 @@ export function RunsView(): React.JSX.Element {
                       >
                         Show on the map
                       </button>
-                    )}
-                    {mayEdit() && !isNestedRun(activeRun) && (
-                      <KeepExampleButton
-                        run={activeRun}
-                        onMessage={(text, variant) => {
-                          setMessage(text, variant);
-                        }}
-                      />
-                    )}
-                    {mayEdit() && (
-                      <RememberRunButton
-                        run={activeRun}
-                        onMessage={(text, variant) => {
-                          setMessage(text, variant);
-                        }}
-                      />
                     )}
                     {mayRun() &&
                       (activeRun.status === 'running' ||
@@ -2013,8 +2062,14 @@ export function RunsView(): React.JSX.Element {
                           Cancel run
                         </button>
                       )}
+                    <RunMore
+                      key={`more-${activeRun.id}`}
+                      run={activeRun}
+                      onMessage={setMessage}
+                    />
                   </div>
                 </div>
+                {needsAnswer && <div className="run-about">{about}</div>}
                 <RunRecords results={results} />
                 <RunInvoices results={results} />
                 <RunSent

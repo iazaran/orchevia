@@ -1,0 +1,92 @@
+import { useState } from 'react';
+import { getBackend, mayEdit, mayRun } from '../lib/backend';
+import { showStarted } from '../lib/go-on';
+import { isNestedRun } from '../lib/nested';
+import type { StoredRun, StoredWorkflow } from '../lib/workflow';
+import { useAppStore } from '../store';
+import { useKeepExample } from './Examples';
+import { MenuButton, type MenuItem } from './Menu';
+import { pointAt } from './PageHelp';
+import { useRememberRun } from './RememberRun';
+import { StartRunDialog } from './RunControls';
+
+/** Start the saved workflow of a finished run once more, or change it. What the
+ * person answered last time is filled in, and nothing starts before they say so. */
+export function RunAgain({ run }: { run: StoredRun }): React.JSX.Element | null {
+  const saved = useAppStore((s) => s.workflows.find((w) => w.id === run.workflowId));
+  // The version that is on screen is the one that starts.
+  const [asked, setAsked] = useState<StoredWorkflow | null>(null);
+  const live = run.status === 'running' || run.status === 'paused';
+  const { rehearsal, dryRun } = run.execution?.options ?? {};
+  // A rehearsal has its own ways to start again.
+  if (saved === undefined || live || isNestedRun(run) || rehearsal === true) return null;
+  const openWorkflow = (then: () => void): void => {
+    const store = useAppStore.getState();
+    store.selectWorkflow(saved.id);
+    store.setView('workflows');
+    // The page has to be there first.
+    setTimeout(then);
+  };
+  return (
+    <>
+      {mayRun() && (
+        <button type="button" className="btn" onClick={() => setAsked(saved)}>
+          Run again
+        </button>
+      )}
+      {mayEdit() && run.status === 'succeeded' && (
+        <button
+          type="button"
+          className="btn btn-ghost"
+          title="Say what should be different, and your AI suggests the change"
+          onClick={() => openWorkflow(() => pointAt('workflow-refine'))}
+        >
+          Change how it works
+        </button>
+      )}
+      {asked !== null && (
+        <StartRunDialog
+          workflow={asked.definition}
+          initialMode={dryRun === true ? 'dry' : 'live'}
+          initialInputs={run.inputs ?? {}}
+          onClose={() => setAsked(null)}
+          onShowNode={(nodeId) => {
+            setAsked(null);
+            openWorkflow(() => useAppStore.getState().selectNode(nodeId));
+          }}
+          onStart={async (inputs, options) => {
+            const { runId } = await getBackend().runWorkflow(
+              asked.id,
+              inputs,
+              options,
+              asked.updatedAt,
+            );
+            await showStarted(runId);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** What few people need for a finished run. */
+export function RunMore({
+  run,
+  onMessage,
+}: {
+  run: StoredRun;
+  onMessage: (text: string, variant?: 'info' | 'error') => void;
+}): React.JSX.Element | null {
+  const example = useKeepExample({ run, onMessage });
+  const memory = useRememberRun({ run, onMessage });
+  const items = [isNestedRun(run) ? null : example, memory.item].filter(
+    (item): item is MenuItem => item !== null,
+  );
+  if (!mayEdit() || items.length === 0) return null;
+  return (
+    <>
+      <MenuButton label="More for this run" items={items} />
+      {memory.dialog}
+    </>
+  );
+}

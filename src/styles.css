@@ -72,8 +72,8 @@
   --input-border: var(--border);
   --btn-bg: var(--bg-2);
   --btn-bg-hover: var(--bg-3);
-  --btn-border: var(--border);
-  --btn-ghost-border: transparent;
+  --btn-border: #bfc9da;
+  --btn-ghost-border: #ccd5e3;
   --btn-ghost-bg-hover: var(--bg-2);
   --btn-disabled-opacity: 0.5;
   --tab-selected-bg: var(--bg-3);
@@ -1088,6 +1088,10 @@ button.setup-issue:focus-visible {
   color: var(--node-accent, var(--accent));
   font-size: 14px;
   font-weight: 700;
+}
+/* The bright colors of the steps are too pale on white. */
+[data-theme='light'] .node-kind-icon {
+  color: color-mix(in srgb, var(--node-accent, var(--accent)) 42%, var(--text-0));
 }
 
 .orchevia-node-detail {
@@ -2954,6 +2958,12 @@ fieldset > .check-row + .field {
   margin-bottom: 14px;
   flex-wrap: wrap;
 }
+/* While a run waits, what is known about it stands below the question. */
+.run-about {
+  margin-bottom: 16px;
+  padding-top: 2px;
+  border-top: 1px solid var(--border-soft);
+}
 .run-report {
   margin-bottom: 16px;
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border-card));
@@ -3286,7 +3296,7 @@ fieldset > .check-row + .field {
   background: transparent;
 }
 .run-step.step-skipped {
-  opacity: 0.78;
+  opacity: 0.9;
 }
 .run-step-title {
   font-size: 14px;
@@ -7411,7 +7421,8 @@ body:has(.phone-nav) > .notice-stack {
   align-items: center;
   justify-content: center;
   background: var(--warning);
-  color: #1a1300;
+  /* White in the light theme and dark in the dark one, where the amber is a light one. */
+  color: var(--bg-1);
   font-size: 12px;
   font-weight: 800;
 }
@@ -8116,7 +8127,7 @@ body:has(.phone-nav) > .notice-stack {
   margin-top: 4px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--kind);
+  color: var(--text-1);
 }
 
 /* Your workflows. */

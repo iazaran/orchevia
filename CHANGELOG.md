@@ -15,6 +15,7 @@ All notable changes are recorded here, following
 - Twelve more app setups for AI steps: Dropbox, Fastmail, Cal.com, TickTick, Readwise, Tally, Mailchimp, Bitly, Qonto, Mollie, Semrush and Azure DevOps. That makes 144. They follow the documentation of each company and were not tried with a real account.
 - Is the answer to a task from Home almost right? Write below it what should be different, such as "shorter" or "in French", and choose **Do it again with this change**. The same AI gets your task, its files, this answer and your words, and gives a whole new answer in a run of its own. The first answer stays, and you can change the new one again. Only one change at a time works in the folder of a task. This was tested with stand-ins for the AI.
 - When something works differently for people who already use Orchevia, a bar at the top says so until you close it.
+- A finished run has **Run again**, with the answers from last time filled in, and **Change how it works**, which opens its workflow.
 
 ### Changed
 
@@ -25,6 +26,10 @@ All notable changes are recorded here, following
 - Cursor's command-line tool is now Grok Build. The text beside it says so. A saved AI that uses it keeps working.
 - The Stripe setup for AI steps says which keys it takes. From 11 January 2027 the MCP server of Stripe refuses every key that is not an agent API key. If you connected it with another key, make an agent key or sign in through the browser before that day. Ready actions with Stripe keep their own key.
 - **Look for changes** is now **Compare with the files now**. It is not there when nothing can be compared. **Prepare a copy to share** is now **Share these checks…**.
+- A run that waits for you shows its question first, and the buttons for your answer stay in view while you read. What is known about the run stands below.
+- On a finished run, **Keep as an example** and **Add to memory** are in the menu with the three dots. On a phone, the buttons above Runs and the Inbox are in such a menu too, so that the list begins higher.
+- Runs without any run says where to begin.
+- Quiet buttons have a visible border in the light theme, and numbers and symbols that were too pale there are easier to read.
 - **Let it repeat** is gone below a task that you gave to an assistant. It made a workflow that could never start. Let the jobs of an assistant repeat from its own page.
 
 ### Fixed

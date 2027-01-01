@@ -144,8 +144,43 @@
   gap: 8px;
   margin-bottom: 14px;
 }
+/* The name of the step that asks. */
+.approval-title {
+  margin: 4px 0 10px;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
 .approval-note {
   max-width: 560px;
+  margin-bottom: 12px;
+}
+.approval-note > summary {
+  width: fit-content;
+  color: var(--text-1);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.approval-note > .field {
+  margin: 8px 0 0;
+}
+/* A long message scrolls behind the answer, which always stays in reach. */
+.run-details {
+  scroll-padding-bottom: 76px;
+}
+.run-details .approval-buttons {
+  position: sticky;
+  bottom: -4px;
+  z-index: 2;
+  margin-inline: -4px;
+  padding: 10px 4px;
+  background: var(--bg-0);
+  box-shadow: 0 -1px 0 var(--border-soft);
+}
+@media (max-width: 640px) {
+  .run-details .approval-buttons > .btn {
+    flex: 1 1 auto;
+    width: auto;
+  }
 }
 @media (max-width: 640px) {
   .approval-buttons > .btn,
