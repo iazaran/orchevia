@@ -1,7 +1,7 @@
-// The Inbox › Conversations: who wrote to the business, what the workflows
+// The page Conversations: who wrote to the business, what the workflows
 // answered, and the place to answer oneself (v1.5.0).
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { getBackend, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
+import { getBackend, lookAgain, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
 import {
   CHATS_AT_ONCE,
   chatName,
@@ -461,7 +461,7 @@ function OpenedConversation({
     const ok = await confirmDialog({
       title: 'Delete this conversation?',
       message:
-        'It is removed from this computer with all its messages. It stays in the service and with the other person. Files that came with it stay in the folders called Conversations: in your workspace, and where your workflows work.',
+        'It is removed from this computer with all its messages. It stays in the service and with the other person. Runs that answered it keep what they got, and its lines in the Inbox stay. Files that came with it stay in the folders called Conversations: in your workspace, and where your workflows work.',
       confirmLabel: 'Delete',
       danger: true,
     });
@@ -663,10 +663,10 @@ function ConversationList(): React.JSX.Element {
     };
     look();
     // A browser asks the computer over the internet, so it asks less often.
-    const timer = setInterval(look, pairedBrowser() === null ? 2_500 : 15_000);
+    const stop = lookAgain(look, pairedBrowser() === null ? 2_500 : 15_000);
     return () => {
       shown = false;
-      clearInterval(timer);
+      stop();
       setMost(CHATS_AT_ONCE);
     };
   }, [refreshChats, setMost]);
