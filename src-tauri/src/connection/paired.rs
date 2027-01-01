@@ -2011,7 +2011,9 @@ mod tests {
             ),
             "updates.check"
         );
-        assert!(routine("set_setting", &json!({"key":"ui.theme"})));
+        for key in ["ui.theme", "ui.importantChanges"] {
+            assert!(routine("set_setting", &json!({ "key": key })), "{key}");
+        }
         assert!(!routine("set_setting", &json!({"key":"notifications.os"})));
         assert!(routine("mark_notification_read", &json!({})));
         assert!(routine("list_runs", &json!({})));

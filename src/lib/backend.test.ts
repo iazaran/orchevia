@@ -11,6 +11,7 @@ import type { RunFilter } from './run-search';
 import type { RunWorktree } from './run-controls';
 import type { Schedule } from './scheduler';
 import { FINAL_RESULT_SECTION, resultSection } from './run-report';
+import { taskWorkflow } from './repeated-work';
 
 function analyticsBackend(
   rows: Partial<StoredNodeResult>[],

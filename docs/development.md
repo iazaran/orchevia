@@ -39,6 +39,38 @@ Write them in English, in the component or in the core, then run
 `node scripts/languages.mjs collect`. [Languages](./languages.md) explains how they are
 translated.
 
+## Changes that current users have to know
+
+`src/lib/important-changes.ts` has one list for the desktop app and the online workspace.
+Its newest entry stands in a bar at the top until somebody closes it. While the list is
+empty there is no bar.
+
+**Add an entry** when somebody who used Orchevia yesterday would be surprised today, or has
+to do something:
+
+- something stands at another place, has another name that people look for, or is gone;
+- a workflow, a schedule or an AI that they set up does something else without their help;
+- a limit, a price or what leaves the computer is different;
+- they have to sign in, pair or choose again.
+
+**Add none** for a new feature (`src/lib/whats-new.ts` and the changelog), for a repair, for
+a look that explains itself, or for a change that a person meets with its own explanation.
+When you are not sure, leave it out: a bar that comes often is a bar that nobody reads.
+
+An entry has an `id` that was never used before, the `version` that it comes with, a `text`
+of one or two short sentences that says what is different and what to do, and a `link` to a
+guide when there is more to say. The newest entry comes first. Remove an entry after about
+three minor versions.
+
+- Only people from before that version see it. The app notes the version of a first start in
+  the setting `ui.importantChanges`, together with the entries that were closed. A computer
+  that has runs or a finished setup without that note counts as an earlier user.
+- A browser that may only look, or that is paired with an older computer, remembers it by
+  itself. So does the online workspace.
+- The texts go through the five languages like all others. See [Texts](#texts).
+- The website takes over the file with its `scripts/sync-desktop-ui.mjs`. Never write an
+  entry there.
+
 ## Shared fixtures between the core and the UI
 
 Several JSON files under `src/test/` are read by both `cargo test` and vitest, so

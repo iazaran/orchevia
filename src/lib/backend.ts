@@ -726,6 +726,10 @@ import {
 } from './personal';
 import { WHATS_NEW_SETTING } from './whats-new';
 import {
+  IMPORTANT_CHANGES_SETTING,
+  MAX_IMPORTANT_CHANGES_BYTES,
+} from './important-changes';
+import {
   emptyUsageSummary,
   parsePlans,
   recordedPlanProvider,
@@ -9723,6 +9727,7 @@ class MockBackend implements Backend {
         LANGUAGE_SETTING,
         'ui.theme',
         'ui.sidebarCollapsed',
+        IMPORTANT_CHANGES_SETTING,
         'updates.check',
         'updates.dismissedVersion',
         'onboarding.completed',
@@ -9774,7 +9779,9 @@ class MockBackend implements Backend {
                   ? MAX_AGAIN_BYTES
                   : key === WORK_VALUE_SETTING
                     ? MAX_WORK_VALUE_BYTES
-                    : 200;
+                    : key === IMPORTANT_CHANGES_SETTING
+                      ? MAX_IMPORTANT_CHANGES_BYTES
+                      : 200;
     if (new TextEncoder().encode(value).length > maxLen)
       throw new Error('Setting value too long.');
     if (key === WORKSPACE_ROOT_SETTING) {

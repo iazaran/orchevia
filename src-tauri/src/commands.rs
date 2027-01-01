@@ -2046,6 +2046,11 @@ pub fn set_notification_prefs(
         .map_err(|e| e.to_string())
 }
 
+/// The changes that somebody closed in the bar at the top, and the version that they
+/// started with. Mirrored in `important-changes.ts`, which writes it.
+const IMPORTANT_CHANGES_SETTING: &str = "ui.importantChanges";
+const MAX_IMPORTANT_CHANGES_BYTES: usize = 4_000;
+
 const ALLOWED_SETTINGS: &[&str] = &[
     "background.mode",
     orchevia_core::awake::KEEP_AWAKE_SETTING,
@@ -2053,6 +2058,7 @@ const ALLOWED_SETTINGS: &[&str] = &[
     orchevia_core::language::SETTING,
     "ui.theme",
     "ui.sidebarCollapsed",
+    IMPORTANT_CHANGES_SETTING,
     "updates.check",
     "updates.dismissedVersion",
     "onboarding.completed",
@@ -2217,6 +2223,8 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
         orchevia_core::by_hand::MAX_BYTES
     } else if key == benefit::SETTING {
         benefit::MAX_BYTES
+    } else if key == IMPORTANT_CHANGES_SETTING {
+        MAX_IMPORTANT_CHANGES_BYTES
     } else {
         200
     };
@@ -4106,6 +4114,21 @@ mod tests {
             orchevia_core::language::Language::of(&db),
             orchevia_core::language::Language::French
         );
+    }
+
+    #[test]
+    fn closed_changes_have_room_and_stay_bounded() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let key = super::IMPORTANT_CHANGES_SETTING;
+        // So a paired browser may save it without a line in the activity.
+        assert!(key.starts_with("ui."));
+        let ids: Vec<String> = (100..200)
+            .map(|n| format!("a-change-with-a-long-name-{n}"))
+            .collect();
+        let all = serde_json::json!({"since": "1.4.3", "closed": ids}).to_string();
+        super::set_setting_for_db(&db, key, &all).unwrap();
+        assert_eq!(db.get_setting(key).unwrap().as_deref(), Some(&*all));
+        assert!(super::set_setting_for_db(&db, key, &"x".repeat(4_001)).is_err());
     }
 
     #[test]

@@ -53,6 +53,7 @@ import { PAGE_HELP } from './lib/page-help';
 import { PhoneNav } from './components/PhoneNav';
 import { version } from '../package.json';
 import { UpdateBanner, useAutomaticUpdateChecks } from './components/Updates';
+import { ImportantChangeBar } from './components/ImportantChange';
 import { BrandMark, Icon, type IconName } from './components/Icon';
 
 /** The everyday pages; the rest live under Settings (the gear below). */
@@ -543,6 +544,7 @@ export function App(): React.JSX.Element {
           </Notice>
         )}
         <UpdateBanner />
+        <ImportantChangeBar />
         <AccessNote keep={view === 'settings'} />
         <NoticeHost />
         {helpOpen && (
