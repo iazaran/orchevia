@@ -4,6 +4,27 @@ All notable changes are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2027-01-01
+
+### Added
+
+- Is the answer to a task from Home almost right? Write below it what should be different, such as "shorter" or "in French", and choose **Do it again with this change**. The same AI gets your task, its files, this answer and your words, and gives a whole new answer in a run of its own. The first answer stays, and you can change the new one again. Only one change at a time works in the folder of a task. This was tested with stand-ins for the AI.
+- When something works differently for people who already use Orchevia, a bar at the top says so until you close it.
+
+### Changed
+
+- Runs shows the whole answer to a task from Home, also a long one. Such a task no longer ends with a short summary of its own. For saved workflows and earlier runs, the Report shows the whole reply when the text above its Result heading has up to 1,500 characters. With more text it shows the short result, and **Open full report** has the rest.
+- **What is certain** in Runs is now called **Checks in this run**. When no check ran it is one closed line, and the button to share the checks is inside it.
+- **Look for changes** is now **Compare with the files now**. It is not there when nothing can be compared. **Prepare a copy to share** is now **Share these checks…**.
+- **Let it repeat** is gone below a task that you gave to an assistant. It made a workflow that could never start. Let the jobs of an assistant repeat from its own page.
+
+### Fixed
+
+- A quoted message in a report looks like a quote, without a `>` sign before every line. A quote of one paragraph in a reply without other formatting keeps its signs, because logs have such lines too.
+- Bold names of files and commands in a report no longer show their stars.
+- A plain web address in a formatted report can be clicked. An address with a user name or a password stays text, also when the password is hidden.
+- When a prompt gives a file another name, such as "rename a.md to b.md", the old name is no longer listed as a missing file.
+
 ## [1.4.3] - 2026-12-30
 
 ### Added

@@ -86,20 +86,21 @@ Steps or Map. [Compare the views](./docs/getting-started.md#simple-and-advanced)
 
 Open **Settings → AI agents** to set up Claude Code, Codex, Gemini CLI,
 GitHub Copilot CLI, Cursor CLI, OpenCode, Ollama and 32 more command-line tools.
-You can also use an AI service with a key or run a model locally.
-Orchevia supports English, French, Dutch, German and Spanish.
+You can also use one of [24 hosted AI services](./docs/agents.md) with your own key or run a
+model locally. Orchevia supports English, French, Dutch, German and Spanish.
 
 [Agent setup](./docs/agents.md#supported-clis) · [MCP setups](./docs/integrations.md#connection-recipes) ·
 [App actions](./docs/business-apps.md) · [Import and export](./docs/integrations.md#n8n-import-and-export)
 
 ## What's new
 
-**Version 1.4** adds [workflow reliability reports](./docs/getting-started.md#workflow-reliability)
-and a choice of Simple or Advanced. **1.4.3** adds 14 read-only actions and four examples you can try without an account.
+**Version 1.5** lets you correct an answer. Below a task from Home, write what
+[should be different](./docs/getting-started.md#do-a-task-once-then-let-it-repeat), such as
+"shorter" or "in French", and the same AI does it again. The first answer stays.
 
-- [List open pull requests, project tasks or contacts](./docs/business-apps.md#read-a-list-without-ai) with GitHub, GitLab, ClickUp, Airtable, Brevo or Clockify.
-- [Choose from 24 hosted AI services](./docs/agents.md) including Vercel AI Gateway, DeepInfra, Scaleway, SambaNova and SiliconFlow. You can also connect five more [MCP servers](./docs/integrations.md#connection-recipes).
-- Try a [shift handover](https://orchevia.dev/templates/shift-handover) or [triage a failing build](https://orchevia.dev/templates/triage-log) using made-up notes. Open the template and choose **Test it** after creating the workflow.
+- [Read the whole answer](./docs/execution.md#short-results-v060) to a task from Home in **Runs**, without another click.
+- A mail to copy looks like a quote, bold file names show no stars, and web addresses can be clicked.
+- [Checks in this run](./docs/execution.md#what-is-certain-v120) is the new name of **What is certain**. It is one closed line when no check ran.
 
 [Read the changelog](./CHANGELOG.md) · [Report an issue](https://github.com/iazaran/orchevia/issues/new/choose)
 

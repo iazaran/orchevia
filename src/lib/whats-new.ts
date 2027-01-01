@@ -24,35 +24,21 @@ export interface WhatsNewItem {
  * the changelog.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '1.4',
+  version: '1.5',
   items: [
     {
-      id: 'reliability',
-      icon: 'check',
-      title: 'Which workflows need attention?',
-      text: 'Open Workflow reliability on Home to see repeated failures, open the last one or save a report.',
-      action: { label: 'Open Runs', view: 'runs' },
-    },
-    {
-      id: 'task-lists',
-      icon: 'search',
-      title: 'Read tasks without AI',
-      text: 'Try “Todoist tasks” or “Asana tasks” on Home. Pick a project to read its tasks.',
+      id: 'change-an-answer',
+      icon: 'sparkle',
+      title: 'Almost right? Say what should be different',
+      text: 'Give an AI a task on Home. Below its answer in Runs, write “shorter” or “in French”, and it does the task again. The first answer stays.',
       action: { label: 'Go to the field', here: 'task' },
     },
     {
-      id: 'more-tools',
-      icon: 'plug',
-      title: 'New AI tools',
-      text: 'Set up AIChat or ShellGPT. Look up public repositories with DeepWiki or read the Astro and Svelte guides.',
-      action: { label: 'Open AI agents', view: 'agents' },
-    },
-    {
-      id: 'try-an-example',
-      icon: 'play',
-      title: 'See it work before you set anything up',
-      text: 'Try an example: made-up invoices go in, and reminders come out. You need no AI and no account.',
-      action: { label: 'Try an example', here: 'example' },
+      id: 'easier-answers',
+      icon: 'file',
+      title: 'Answers that are easier to read',
+      text: 'A mail to copy looks like a quote, bold file names show no stars, and web addresses can be clicked.',
+      action: { label: 'Open Runs', view: 'runs' },
     },
   ],
 };

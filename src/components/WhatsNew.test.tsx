@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { WhatsNew } from './WhatsNew';
 import { __setMockBackendForTests } from '../lib/backend';
 import { WHATS_NEW, WHATS_NEW_SETTING, showWhatsNew } from '../lib/whats-new';
@@ -63,6 +63,21 @@ describe('WhatsNew', () => {
   });
 
   it('opens the example and the field that it talks about', async () => {
+    // Not every version has an item about the example.
+    const items = WHATS_NEW.items;
+    WHATS_NEW.items = [
+      ...items,
+      {
+        id: 'an-example',
+        icon: 'play',
+        title: 'An example',
+        text: 'Made-up invoices.',
+        action: { label: 'Try an example', here: 'example' },
+      },
+    ];
+    onTestFinished(() => {
+      WHATS_NEW.items = items;
+    });
     const backend = __setMockBackendForTests();
     await backend.setSetting(WHATS_NEW_SETTING, '0.6.0');
     useAppStore.setState({ view: 'home' });
